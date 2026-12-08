@@ -1,0 +1,52 @@
+HELX AI ASSISTANT - HOW TO USE
+=====================================
+
+🚨 IMPORTANT: DO NOT DOUBLE-CLICK ANY .LNK FILES
+They may not work properly on your system.
+
+✅ CORRECT WAY TO START:
+
+1. PLUG IN YOUR E: DRIVE (USB)
+
+2. OPEN FILE EXPLORER AND GO TO: E:\Alfred
+
+3. FIND THE FILE: run.bat  ← USE THIS FILE!
+
+4. DOUBLE-CLICK: run.bat
+
+5. THE WINDOW WILL STAY OPEN AND SHOW YOU EVERYTHING
+
+6. WHEN IT FINISHES, PRESS ANY KEY TO CLOSE
+
+7. YOUR HELX AI ASSISTANT WILL LAUNCH AND STAY OPEN!
+
+🎯 WHAT HAPPENS:
+- The launcher checks if Python is installed
+- Installs any missing dependencies automatically
+- Launches your AI assistant
+- You can start chatting immediately!
+
+📁 YOUR FILES:
+- start.bat          ← CLICK THIS TO START
+- export_conversations.py  ← Export chats to text files
+- data/              ← Your conversations are saved here
+- brain/             ← AI brain module
+- personality/       ← AI personality modules
+
+💬 CONVERSATIONS:
+- All chats are automatically saved to: data/conversations.json
+- Export to text file: python export_conversations.py
+
+🔧 IF START.BAT DOESN'T WORK:
+1. Right-click start.bat
+2. Select "Open with"
+3. Choose "Command Prompt" or "PowerShell"
+4. The assistant will launch
+
+🆘 STILL HAVING ISSUES?
+The start.bat file is tested and working. If it doesn't open:
+- Your system may have security settings blocking .bat files
+- Try running it as administrator
+- Or manually run: python -c "from brain import BrainRouter; ..."
+
+🎉 ENJOY YOUR HELX AI ASSISTANT!

@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Test Send Fix</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; }
+    .test-section { margin: 20px 0; padding: 15px; border: 1px solid #ccc; border-radius: 5px; }
+    .status { margin: 10px 0; padding: 10px; background: #f0f0f0; border-radius: 3px; }
+    button { padding: 10px 20px; margin: 5px; cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <h1>Test Send Functionality Fix</h1>
+  
+  <div class="test-section">
+    <h3>Test 1: Basic State Management</h3>
+    <p>This test simulates the send button behavior to ensure proper state management.</p>
+    <button id="testSendBtn">Send Message</button>
+    <button id="testResetBtn">Reset State</button>
+    <div class="status" id="testStatus">Ready to test</div>
+  </div>
+
+  <div class="test-section">
+    <h3>Test 2: Multiple Send Attempts</h3>
+    <p>This test ensures you can send multiple messages in sequence.</p>
+    <button id="multiSendBtn">Send Multiple</button>
+    <div class="status" id="multiStatus">Ready</div>
+  </div>
+
+  <script>
+    class TestSendFix {
+      constructor() {
+        this.isSending = false;
+        this.messageCount = 0;
+        this.elements = {
+          testSendBtn: document.getElementById('testSendBtn'),
+          testResetBtn: document.getElementById('testResetBtn'),
+          testStatus: document.getElementById('testStatus'),
+          multiSendBtn: document.getElementById('multiSendBtn'),
+          multiStatus: document.getElementById('multiStatus')
+        };
+        
+        this.bindEvents();
+      }
+
+      bindEvents() {
+        this.elements.testSendBtn.addEventListener('click', () => this.testSendMessage());
+        this.elements.testResetBtn.addEventListener('click', () => this.resetState());
+        this.elements.multiSendBtn.addEventListener('click', () => this.testMultipleSends());
+      }
+
+      setStatus(element, message) {
+        element.textContent = message;
+      }
+
+      async testSendMessage() {
+        // Simulate the sendMessage logic
+        if (this.isSending) {
+          this.setStatus(this.elements.testStatus, "Already sending - this should not happen!");
+          return;
+        }
+
+        this.isSending = true;
+        this.elements.testSendBtn.disabled = true;
+        this.setStatus(this.elements.testStatus, "Sending message...");
+
+        // Simulate async operation (like API call)
+        await new Promise(resolve => setTimeout(resolve, 1000));
+
+        // Simulate success
+        this.messageCount++;
+        this.setStatus(this.elements.testStatus, `Message ${this.messageCount} sent successfully!`);
+
+        // Always reset state in finally block
+        this.isSending = false;
+        this.elements.testSendBtn.disabled = false;
+        
+        // Additional safety checks
+        this.elements.testSendBtn.disabled = false;
+      }
+
+      async testMultipleSends() {
+        this.setStatus(this.elements.multiStatus, "Testing multiple sends...");
+        
+        for (let i = 1; i <= 3; i++) {
+          if (this.isSending) {
+            this.setStatus(this.elements.multiStatus, `Failed at message ${i}: Still sending previous message!`);
+            return;
+          }
+          
+          await this.testSendMessage();
+          // Small delay between sends
+          await new Promise(resolve => setTimeout(resolve, 500));
+        }
+        
+        this.setStatus(this.elements.multiStatus, "All 3 messages sent successfully! ✓");
+      }
+
+      resetState() {
+        this.isSending = false;
+        this.elements.testSendBtn.disabled = false;
+        this.elements.multiSendBtn.disabled = false;
+        this.setStatus(this.elements.testStatus, "State reset");
+        this.setStatus(this.elements.multiStatus, "Ready");
+      }
+    }
+
+    // Initialize test
+    const test = new TestSendFix();
+  </script>
+</body>
+</html>

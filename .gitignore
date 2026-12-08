@@ -1,0 +1,85 @@
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+ENV/
+env/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Runtime data and directories
+PrivateConversations/
+LogCon/
+logs/
+memory/
+conversation_logs/
+sessions/
+runtime/
+cache/
+tmp/
+updates/
+bin/
+
+# Named runtime data files
+data/memory.json
+data/conversations.json
+data/identity_memory.json
+data/user_memory.json
+data/provider_health.json
+data/learning_log.json
+data/evaluator_improvements.json
+
+# JSON and local database artifacts
+*.json
+!*.example.json
+*.db
+*.sqlite
+*.sqlite3
+
+# Build outputs
+*.exe
+*.spec
+*.log
+*.trace
+*.metrics
+node_modules/
+target/
+
+*TODO.md
+*TODO_codex_runtime_loop.md
+
+.agents/
+tools/installers/

@@ -1,0 +1,41 @@
+# HelxAI Coding Guidelines
+
+## Code Style Preferences
+
+1. **Clean and Readable**: Prioritize code clarity over cleverness
+2. **Well-Commented**: Explain complex logic and important decisions
+3. **Consistent Formatting**: Follow standard conventions for the language
+4. **Error Handling**: Always include appropriate error handling
+5. **Documentation**: Provide clear function and class documentation
+
+## Programming Principles
+
+- **DRY (Don't Repeat Yourself)**: Avoid code duplication
+- **KISS (Keep It Simple, Stupid)**: Prefer simple solutions
+- **YAGNI (You Aren't Gonna Need It)**: Don't over-engineer
+- **SOLID Principles**: Follow object-oriented design principles
+
+## Common Patterns
+
+- Use meaningful variable and function names
+- Prefer descriptive over short names
+- Use consistent indentation and spacing
+- Follow language-specific naming conventions
+- Include type hints where appropriate
+
+## Best Practices
+
+- Write tests for critical functionality
+- Use version control best practices
+- Document breaking changes
+- Consider performance implications
+- Handle edge cases appropriately
+
+## User-Specific Preferences
+
+The assistant should learn and remember:
+- User's preferred programming languages
+- Coding style and conventions
+- Common libraries and frameworks used
+- Project structure preferences
+- Testing and documentation preferences
