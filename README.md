@@ -6,7 +6,7 @@ The app runs on Windows, macOS, and Linux. Provider credentials are optional; Ol
 
 ## Screenshot
 
-A screenshot placeholder is available at `docs/images/helx-screenshot.png`.
+![HelxAI](docs/images/helx-banner.png)
 
 ## Quick start
 
