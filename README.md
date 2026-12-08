@@ -6,7 +6,15 @@ The app runs on Windows, macOS, and Linux. Provider credentials are optional; Ol
 
 ## Screenshot
 
+<<<<<<< HEAD
 ![GenHelxAi](docs/images/helx-banner.png)
+=======
+<<<<<<< HEAD
+![GenHelxAi](docs/images/helx-banner.png)
+=======
+![HelxAI](docs/images/helx-banner.png)
+>>>>>>> b1e74c7 (Add README banner)
+>>>>>>> 27d8be7 (Update application name in README)
 
 ## Quick start
 
