@@ -6,7 +6,7 @@ The app runs on Windows, macOS, and Linux. Provider credentials are optional; Ol
 
 ## Screenshot
 
-![HelxAI](docs/images/helx-banner.png)
+![GenHelxAi](docs/images/helx-banner.png)
 
 ## Quick start
 
