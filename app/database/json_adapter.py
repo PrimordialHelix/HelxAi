@@ -8,18 +8,15 @@ system while implementing the new database interface.
 
 import asyncio
 import json
-import os
 import shutil
 from pathlib import Path
 from typing import List, Dict, Optional, Any
 from datetime import datetime
-import uuid
 import logging
 
 from .abstract_db import (
     DatabaseInterface, ConversationRecord, MessageRecord, UserProfileRecord,
-    RestrictionRecord, InteractionRecord, SearchResult, DatabaseError,
-    ConnectionError, QueryError, ValidationError, generate_id,
+    RestrictionRecord, InteractionRecord, ConnectionError, QueryError, generate_id,
     validate_conversation, validate_user_profile, sanitize_query,
     format_timestamp, parse_timestamp, MessageRole
 )

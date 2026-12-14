@@ -1,5 +1,5 @@
 import math
-from typing import Iterable, Sequence
+from typing import Sequence
 
 
 def _emotion_similarity(current_emotion: str, entry_emotion: str) -> float:

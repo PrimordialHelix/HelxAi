@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -21,7 +22,7 @@ class FakeBrain:
         self.last_provider = "groq"
         self.last_emotion = {"emotion": "neutral", "intensity": 1}
 
-    def respond(self, user_input, conversation_history=None, private_mode=False):
+    def respond(self, user_input, conversation_history=None, private_mode=False, force_web_search=False):
         return f"Brain reply to: {user_input}"
 
     def get_provider_status(self):
@@ -30,7 +31,16 @@ class FakeBrain:
 
 class LocalActionsTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.actions = AlfredLocalActions(PROJECT_DIR.parent)
+        self._tmp = tempfile.TemporaryDirectory()
+        self.workspace_root = Path(self._tmp.name)
+        alfred_dir = self.workspace_root / "Alfred"
+        alfred_dir.mkdir()
+        (alfred_dir / "TODO_2026.txt").write_text("Task 1: Run CI checks\n", encoding="utf-8")
+        (self.workspace_root / "HelxAi").mkdir()
+        self.actions = AlfredLocalActions(self.workspace_root)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
 
     def test_detect_list_projects(self) -> None:
         result = self.actions.execute("list ai projects")
@@ -48,8 +58,12 @@ class LocalActionsTests(unittest.TestCase):
 
 class MasterOrchestratorTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.orchestrator = AlfredMasterOrchestrator(PROJECT_DIR.parent)
+        self._tmp = tempfile.TemporaryDirectory()
+        self.orchestrator = AlfredMasterOrchestrator(Path(self._tmp.name))
         self.brain = FakeBrain()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
 
     def test_local_action_short_circuits_brain(self) -> None:
         result = self.orchestrator.handle(user_input="what is the time", brain=self.brain)

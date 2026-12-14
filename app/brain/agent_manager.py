@@ -202,7 +202,6 @@ class AgentManager:
             analysis["allowed_agents"] = ["planner"]
             analysis["locked_agent"] = "planner"
             intent = "planning"
-        question_type = analysis.get("question_type", "general")
         subtype = analysis.get("subtype")
         planned_agents = list(analysis.get("allowed_agents", [])) or ["knowledge"]
         current_weights = self.adaptive_weights.current_weights(intent)

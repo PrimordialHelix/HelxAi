@@ -10,7 +10,7 @@ import json
 import inspect
 import logging
 import re
-from typing import Dict, Any, Optional, Tuple
+from typing import Dict, Any, Optional
 
 from app.ai_providers.groq_client import GroqClient
 from app.ai_providers.openrouter_client import OpenRouterClient

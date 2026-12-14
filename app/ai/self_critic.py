@@ -1,4 +1,3 @@
-import re
 from typing import Dict, List, Tuple, Optional
 
 from app.ai.reasoning_validator import get_validator
@@ -39,11 +38,6 @@ class SelfCritic:
         # If there are issues, perform critique
         issues = validation_result["issues"]
         suggestions = self.validator.get_suggestions(issues)
-        
-        # Generate critique prompt
-        critique_prompt = self._build_critique_prompt(
-            original_response, user_prompt, issues, suggestions
-        )
         
         # For now, we'll return a modified response with warnings
         # In a full implementation, this would call the AI model again

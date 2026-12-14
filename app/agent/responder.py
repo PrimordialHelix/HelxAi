@@ -8,12 +8,12 @@ incorporating tool results when available.
 
 import logging
 import inspect
-from typing import Optional, Dict, Any, Tuple
+from typing import Optional, Tuple
 
 from app.ai_providers.groq_client import GroqClient
 from app.ai_providers.openrouter_client import OpenRouterClient
 from app.agent.identity_mode import enforce_mode, get_system_prompt
-from app.memory.context_manager import get_context_prompt, should_include_context
+from app.memory.context_manager import get_context_prompt
 
 logger = logging.getLogger(__name__)
 

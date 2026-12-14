@@ -3,8 +3,6 @@
 Test script to validate memory retrieval and identity fixes.
 """
 
-import json
-import time
 import requests
 from typing import Dict, Any
 

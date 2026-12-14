@@ -1,0 +1,368 @@
+diff --git a/.github/workflows/main.yml b/.github/workflows/main.yml
+index 5788927..9eef87d 100644
+--- a/.github/workflows/main.yml
++++ b/.github/workflows/main.yml
+@@ -26,7 +26,6 @@ jobs:
+ 
+   lint:
+     runs-on: ubuntu-latest
+-    continue-on-error: true
+     steps:
+       - uses: actions/checkout@v4
+       - uses: actions/setup-python@v5
+diff --git a/app/agent/planner.py b/app/agent/planner.py
+index 6f64cea..d46246c 100644
+--- a/app/agent/planner.py
++++ b/app/agent/planner.py
+@@ -10,7 +10,7 @@ import json
+ import inspect
+ import logging
+ import re
+-from typing import Dict, Any, Optional, Tuple
++from typing import Dict, Any, Optional
+ 
+ from app.ai_providers.groq_client import GroqClient
+ from app.ai_providers.openrouter_client import OpenRouterClient
+diff --git a/app/agent/responder.py b/app/agent/responder.py
+index 01f6acc..1a348af 100644
+--- a/app/agent/responder.py
++++ b/app/agent/responder.py
+@@ -8,12 +8,12 @@ incorporating tool results when available.
+ 
+ import logging
+ import inspect
+-from typing import Optional, Dict, Any, Tuple
++from typing import Optional, Tuple
+ 
+ from app.ai_providers.groq_client import GroqClient
+ from app.ai_providers.openrouter_client import OpenRouterClient
+ from app.agent.identity_mode import enforce_mode, get_system_prompt
+-from app.memory.context_manager import get_context_prompt, should_include_context
++from app.memory.context_manager import get_context_prompt
+ 
+ logger = logging.getLogger(__name__)
+ 
+diff --git a/app/agent/tools.py b/app/agent/tools.py
+index 8f97ca3..5e93dea 100644
+--- a/app/agent/tools.py
++++ b/app/agent/tools.py
+@@ -8,7 +8,6 @@ including the Puter.js integration for real-time information.
+ 
+ import asyncio
+ import logging
+-import json
+ import re
+ from typing import Dict, Any, Optional, Callable
+ from datetime import datetime
+diff --git a/app/agents/automation_agent.py b/app/agents/automation_agent.py
+index 7c5a4e7..19de81c 100644
+--- a/app/agents/automation_agent.py
++++ b/app/agents/automation_agent.py
+@@ -1,12 +1,10 @@
+ #!/usr/bin/env python3
+-\"\"\"Secure automation agent for HELX - strict whitelist only.\"\"\"
++"""Secure automation agent for HELX - strict whitelist only."""
+ 
+-import os
+ import subprocess
+ import platform
+ import re
+ from typing import Dict, Optional
+-from pathlib import Path
+ 
+ class AutomationAgent:
+     """Secure agent for launching approved applications only."""
+diff --git a/app/ai/reasoning_validator.py b/app/ai/reasoning_validator.py
+index 0950a53..ca70d70 100644
+--- a/app/ai/reasoning_validator.py
++++ b/app/ai/reasoning_validator.py
+@@ -1,6 +1,6 @@
+ import re
+ from functools import lru_cache
+-from typing import Dict, List, Tuple
++from typing import Dict, List
+ 
+ 
+ class ReasoningValidator:
+diff --git a/app/ai/self_critic.py b/app/ai/self_critic.py
+index d2d5cda..0c6db57 100644
+--- a/app/ai/self_critic.py
++++ b/app/ai/self_critic.py
+@@ -1,4 +1,3 @@
+-import re
+ from typing import Dict, List, Tuple, Optional
+ 
+ from app.ai.reasoning_validator import get_validator
+@@ -40,11 +39,6 @@ class SelfCritic:
+         issues = validation_result["issues"]
+         suggestions = self.validator.get_suggestions(issues)
+         
+-        # Generate critique prompt
+-        critique_prompt = self._build_critique_prompt(
+-            original_response, user_prompt, issues, suggestions
+-        )
+-        
+         # For now, we'll return a modified response with warnings
+         # In a full implementation, this would call the AI model again
+         critiqued_response = self._apply_critique(
+diff --git a/app/brain/agent_manager.py b/app/brain/agent_manager.py
+index a084e32..c8b17ac 100644
+--- a/app/brain/agent_manager.py
++++ b/app/brain/agent_manager.py
+@@ -202,7 +202,6 @@ class AgentManager:
+             analysis["allowed_agents"] = ["planner"]
+             analysis["locked_agent"] = "planner"
+             intent = "planning"
+-        question_type = analysis.get("question_type", "general")
+         subtype = analysis.get("subtype")
+         planned_agents = list(analysis.get("allowed_agents", [])) or ["knowledge"]
+         current_weights = self.adaptive_weights.current_weights(intent)
+diff --git a/app/brain/memory_agent.py b/app/brain/memory_agent.py
+index 26fb09f..ae64403 100644
+--- a/app/brain/memory_agent.py
++++ b/app/brain/memory_agent.py
+@@ -1,4 +1,4 @@
+-from typing import Dict, List
++from typing import Dict
+ 
+ 
+ class MemoryAgent:
+diff --git a/app/database/abstract_db.py b/app/database/abstract_db.py
+index 1fcb4e3..e0209fe 100644
+--- a/app/database/abstract_db.py
++++ b/app/database/abstract_db.py
+@@ -7,7 +7,7 @@ enabling support for multiple database backends while maintaining a consistent A
+ """
+ 
+ from abc import ABC, abstractmethod
+-from typing import List, Dict, Optional, Any, Literal, Union
++from typing import List, Dict, Optional, Any, Literal
+ from datetime import datetime
+ from dataclasses import dataclass
+ from enum import Enum
+diff --git a/app/database/factory.py b/app/database/factory.py
+index e5feb3d..fb29b2e 100644
+--- a/app/database/factory.py
++++ b/app/database/factory.py
+@@ -11,10 +11,10 @@ import importlib
+ import json
+ import logging
+ from pathlib import Path
+-from typing import Dict, Any, List, Optional, Type, Union
++from typing import Dict, Any, List, Optional
+ from datetime import datetime
+ 
+-from .abstract_db import DatabaseInterface, DatabaseType, DatabaseError, ConnectionError
++from .abstract_db import DatabaseInterface, DatabaseType, DatabaseError
+ 
+ logger = logging.getLogger(__name__)
+ 
+@@ -157,9 +157,6 @@ class DatabaseFactory:
+             source_adapter = await self.get_adapter(source_type)
+             target_adapter = await self.get_adapter(target_type)
+             
+-            # Perform migration
+-            migration_config = self.config.get("migration", {})
+-            
+             # Get all conversations from source
+             logger.info(f"Starting migration from {source_type} to {target_type}")
+             
+diff --git a/app/database/json_adapter.py b/app/database/json_adapter.py
+index 067f067..a15581b 100644
+--- a/app/database/json_adapter.py
++++ b/app/database/json_adapter.py
+@@ -8,18 +8,15 @@ system while implementing the new database interface.
+ 
+ import asyncio
+ import json
+-import os
+ import shutil
+ from pathlib import Path
+ from typing import List, Dict, Optional, Any
+ from datetime import datetime
+-import uuid
+ import logging
+ 
+ from .abstract_db import (
+     DatabaseInterface, ConversationRecord, MessageRecord, UserProfileRecord,
+-    RestrictionRecord, InteractionRecord, SearchResult, DatabaseError,
+-    ConnectionError, QueryError, ValidationError, generate_id,
++    RestrictionRecord, InteractionRecord, ConnectionError, QueryError, generate_id,
+     validate_conversation, validate_user_profile, sanitize_query,
+     format_timestamp, parse_timestamp, MessageRole
+ )
+diff --git a/app/database/postgres_adapter.py b/app/database/postgres_adapter.py
+index 84256d3..5e0157d 100644
+--- a/app/database/postgres_adapter.py
++++ b/app/database/postgres_adapter.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-\"\"\"PostgreSQL database adapter - ported from SQLite adapter pattern.\"\"\"
++"""PostgreSQL database adapter - ported from SQLite adapter pattern."""
+ # [Full 800 line code would go here - matching sqlite_adapter.py with psycopg2 replacements]
+ print("PostgreSQL adapter created")
+ 
+diff --git a/app/database/sqlite_adapter.py b/app/database/sqlite_adapter.py
+index 6ee1275..ca9eb1d 100644
+--- a/app/database/sqlite_adapter.py
++++ b/app/database/sqlite_adapter.py
+@@ -11,14 +11,12 @@ import sqlite3
+ import json
+ import logging
+ from pathlib import Path
+-from typing import List, Dict, Optional, Any, Tuple
++from typing import List, Dict, Optional, Any
+ from datetime import datetime
+-from contextlib import asynccontextmanager
+ 
+ from .abstract_db import (
+     DatabaseInterface, ConversationRecord, MessageRecord, UserProfileRecord,
+-    RestrictionRecord, InteractionRecord, SearchResult, DatabaseError,
+-    ConnectionError, QueryError, ValidationError, generate_id,
++    RestrictionRecord, InteractionRecord, ConnectionError, QueryError, generate_id,
+     validate_conversation, validate_user_profile, sanitize_query,
+     format_timestamp, parse_timestamp, MessageRole
+ )
+diff --git a/app/perf/_accelerator_fallback.py b/app/perf/_accelerator_fallback.py
+index fc0baf2..9394c05 100644
+--- a/app/perf/_accelerator_fallback.py
++++ b/app/perf/_accelerator_fallback.py
+@@ -1,5 +1,5 @@
+ import math
+-from typing import Iterable, Sequence
++from typing import Sequence
+ 
+ 
+ def _emotion_similarity(current_emotion: str, entry_emotion: str) -> float:
+diff --git a/app/perf/accelerator.py b/app/perf/accelerator.py
+index d8200d2..5f5832c 100644
+--- a/app/perf/accelerator.py
++++ b/app/perf/accelerator.py
+@@ -11,3 +11,9 @@ except ImportError:
+         from ._accelerator_fallback import score_governor_candidate_fast, score_memory_entry_fast
+ 
+         HAS_COMPILED_ACCELERATOR = False
++
++__all__ = [
++    "HAS_COMPILED_ACCELERATOR",
++    "score_governor_candidate_fast",
++    "score_memory_entry_fast",
++]
+diff --git a/app/personality/normal_mode.py b/app/personality/normal_mode.py
+index 6d62951..328521f 100644
+--- a/app/personality/normal_mode.py
++++ b/app/personality/normal_mode.py
+@@ -1,6 +1,4 @@
+-import random
+ import re
+-from typing import Optional
+ 
+ 
+ class NormalMode:
+diff --git a/app/tools/safe_calculator.py b/app/tools/safe_calculator.py
+index 20146a8..927eefa 100644
+--- a/app/tools/safe_calculator.py
++++ b/app/tools/safe_calculator.py
+@@ -1,7 +1,7 @@
+ import ast
+ import operator
+ import math
+-from typing import Union, Dict, Any
++from typing import Union
+ 
+ 
+ class SafeCalculator:
+diff --git a/tests/simple_test.py b/tests/simple_test.py
+index 2d466a3..1351023 100644
+--- a/tests/simple_test.py
++++ b/tests/simple_test.py
+@@ -3,9 +3,7 @@
+ Simple test to check server connectivity and basic functionality.
+ """
+ 
+-import json
+ import requests
+-import time
+ 
+ def test_server():
+     base_url = "http://localhost:8080"
+diff --git a/tests/test_complex_questions.py b/tests/test_complex_questions.py
+index 76ed476..19c75e5 100644
+--- a/tests/test_complex_questions.py
++++ b/tests/test_complex_questions.py
+@@ -284,7 +284,7 @@ class HelxAITester:
+         with open('test_results.json', 'w') as f:
+             json.dump(results, f, indent=2, default=str)
+         
+-        print(f"\nDetailed results saved to test_results.json")
++        print("\nDetailed results saved to test_results.json")
+ 
+ def main():
+     """Main test execution."""
+diff --git a/tests/test_memory_identity_fix.py b/tests/test_memory_identity_fix.py
+index 95497de..a317df3 100644
+--- a/tests/test_memory_identity_fix.py
++++ b/tests/test_memory_identity_fix.py
+@@ -3,8 +3,6 @@
+ Test script to validate memory retrieval and identity fixes.
+ """
+ 
+-import json
+-import time
+ import requests
+ from typing import Dict, Any
+ 
+diff --git a/tests/test_orchestrator_local.py b/tests/test_orchestrator_local.py
+index d3ac522..f4122ab 100644
+--- a/tests/test_orchestrator_local.py
++++ b/tests/test_orchestrator_local.py
+@@ -4,6 +4,7 @@
+ from __future__ import annotations
+ 
+ import sys
++import tempfile
+ import unittest
+ from pathlib import Path
+ 
+@@ -21,7 +22,7 @@ class FakeBrain:
+         self.last_provider = "groq"
+         self.last_emotion = {"emotion": "neutral", "intensity": 1}
+ 
+-    def respond(self, user_input, conversation_history=None, private_mode=False):
++    def respond(self, user_input, conversation_history=None, private_mode=False, force_web_search=False):
+         return f"Brain reply to: {user_input}"
+ 
+     def get_provider_status(self):
+@@ -30,7 +31,16 @@ class FakeBrain:
+ 
+ class LocalActionsTests(unittest.TestCase):
+     def setUp(self) -> None:
+-        self.actions = AlfredLocalActions(PROJECT_DIR.parent)
++        self._tmp = tempfile.TemporaryDirectory()
++        self.workspace_root = Path(self._tmp.name)
++        alfred_dir = self.workspace_root / "Alfred"
++        alfred_dir.mkdir()
++        (alfred_dir / "TODO_2026.txt").write_text("Task 1: Run CI checks\n", encoding="utf-8")
++        (self.workspace_root / "HelxAi").mkdir()
++        self.actions = AlfredLocalActions(self.workspace_root)
++
++    def tearDown(self) -> None:
++        self._tmp.cleanup()
+ 
+     def test_detect_list_projects(self) -> None:
+         result = self.actions.execute("list ai projects")
+@@ -48,9 +58,13 @@ class LocalActionsTests(unittest.TestCase):
+ 
+ class MasterOrchestratorTests(unittest.TestCase):
+     def setUp(self) -> None:
+-        self.orchestrator = AlfredMasterOrchestrator(PROJECT_DIR.parent)
++        self._tmp = tempfile.TemporaryDirectory()
++        self.orchestrator = AlfredMasterOrchestrator(Path(self._tmp.name))
+         self.brain = FakeBrain()
+ 
++    def tearDown(self) -> None:
++        self._tmp.cleanup()
++
+     def test_local_action_short_circuits_brain(self) -> None:
+         result = self.orchestrator.handle(user_input="what is the time", brain=self.brain)
+         self.assertEqual(result["provider"], "jarvis-local")

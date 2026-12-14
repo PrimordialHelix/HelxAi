@@ -11,10 +11,10 @@ import importlib
 import json
 import logging
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Type, Union
+from typing import Dict, Any, List, Optional
 from datetime import datetime
 
-from .abstract_db import DatabaseInterface, DatabaseType, DatabaseError, ConnectionError
+from .abstract_db import DatabaseInterface, DatabaseType, DatabaseError
 
 logger = logging.getLogger(__name__)
 
@@ -156,9 +156,6 @@ class DatabaseFactory:
             # Get adapters
             source_adapter = await self.get_adapter(source_type)
             target_adapter = await self.get_adapter(target_type)
-            
-            # Perform migration
-            migration_config = self.config.get("migration", {})
             
             # Get all conversations from source
             logger.info(f"Starting migration from {source_type} to {target_type}")

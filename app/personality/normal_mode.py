@@ -1,6 +1,4 @@
-import random
 import re
-from typing import Optional
 
 
 class NormalMode:

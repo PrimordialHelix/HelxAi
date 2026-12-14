@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-\"\"\"Secure automation agent for HELX - strict whitelist only.\"\"\"
+"""Secure automation agent for HELX - strict whitelist only."""
 
-import os
 import subprocess
 import platform
 import re
 from typing import Dict, Optional
-from pathlib import Path
 
 class AutomationAgent:
     """Secure agent for launching approved applications only."""

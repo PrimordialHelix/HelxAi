@@ -3,9 +3,7 @@
 Simple test to check server connectivity and basic functionality.
 """
 
-import json
 import requests
-import time
 
 def test_server():
     base_url = "http://localhost:8080"

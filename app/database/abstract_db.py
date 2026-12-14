@@ -7,7 +7,7 @@ enabling support for multiple database backends while maintaining a consistent A
 """
 
 from abc import ABC, abstractmethod
-from typing import List, Dict, Optional, Any, Literal, Union
+from typing import List, Dict, Optional, Any, Literal
 from datetime import datetime
 from dataclasses import dataclass
 from enum import Enum

@@ -284,7 +284,7 @@ class HelxAITester:
         with open('test_results.json', 'w') as f:
             json.dump(results, f, indent=2, default=str)
         
-        print(f"\nDetailed results saved to test_results.json")
+        print("\nDetailed results saved to test_results.json")
 
 def main():
     """Main test execution."""

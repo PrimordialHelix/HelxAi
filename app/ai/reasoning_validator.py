@@ -1,6 +1,6 @@
 import re
 from functools import lru_cache
-from typing import Dict, List, Tuple
+from typing import Dict, List
 
 
 class ReasoningValidator:
