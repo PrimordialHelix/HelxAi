@@ -120,42 +120,60 @@ def _search_wikipedia(query: str, headers: dict):
     return _dedupe(results)[:4]
 
 
-def _search_api(query: str, headers: dict):
-    brave_key = os.getenv("BRAVE_SEARCH_API_KEY", "").strip()
-    if brave_key:
-        response = requests.get(
-            "https://api.search.brave.com/res/v1/web/search",
-            params={"q": query, "count": MAX_RESULTS},
-            headers={"X-Subscription-Token": brave_key, "Accept": "application/json", **headers},
-            timeout=REQUEST_TIMEOUT_SECONDS,
-        )
-        response.raise_for_status()
-        data = response.json()
-        results = []
-        for item in data.get("web", {}).get("results", []):
-            title = (item.get("title") or "").strip()
-            description = (item.get("description") or "").strip()
-            results.append(" - ".join(part for part in (title, description) if part))
-        return _dedupe(results)[:MAX_RESULTS]
-
+def _search_serper(query: str, headers: dict):
     serper_key = os.getenv("SERPER_API_KEY", "").strip()
-    if serper_key:
-        response = requests.post(
-            "https://google.serper.dev/search",
-            json={"q": query, "num": MAX_RESULTS},
-            headers={"X-API-KEY": serper_key, "Content-Type": "application/json", **headers},
-            timeout=REQUEST_TIMEOUT_SECONDS,
-        )
-        response.raise_for_status()
-        data = response.json()
-        results = []
-        for item in data.get("organic", []):
-            title = (item.get("title") or "").strip()
-            snippet = (item.get("snippet") or "").strip()
-            results.append(" - ".join(part for part in (title, snippet) if part))
-        return _dedupe(results)[:MAX_RESULTS]
+    if not serper_key:
+        return None
 
-    return []
+    response = requests.post(
+        "https://google.serper.dev/search",
+        json={"q": query, "num": MAX_RESULTS},
+        headers={"X-API-KEY": serper_key, "Content-Type": "application/json", **headers},
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+    data = response.json()
+    results = []
+    for item in data.get("organic", []):
+        title = (item.get("title") or "").strip()
+        snippet = (item.get("snippet") or "").strip()
+        results.append(" - ".join(part for part in (title, snippet) if part))
+    return _dedupe(results)[:MAX_RESULTS]
+
+
+def _search_brave(query: str, headers: dict):
+    brave_key = (
+        os.getenv("BRAVE_API_KEY", "").strip()
+        or os.getenv("BRAVE_SEARCH_API_KEY", "").strip()
+    )
+    if not brave_key:
+        return None
+
+    response = requests.get(
+        "https://api.search.brave.com/res/v1/web/search",
+        params={"q": query, "count": MAX_RESULTS},
+        headers={"X-Subscription-Token": brave_key, "Accept": "application/json", **headers},
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+    data = response.json()
+    results = []
+    for item in data.get("web", {}).get("results", []):
+        title = (item.get("title") or "").strip()
+        description = (item.get("description") or "").strip()
+        results.append(" - ".join(part for part in (title, description) if part))
+    return _dedupe(results)[:MAX_RESULTS]
+
+
+def _search_api(query: str, headers: dict):
+    for search_fn in (_search_serper, _search_brave):
+        try:
+            results = search_fn(query, headers)
+        except Exception:
+            continue
+        if results is not None:
+            return results
+    return None
 
 
 def search_google(query: str):
@@ -172,13 +190,15 @@ def search_google(query: str):
         "Accept-Language": "en-US,en;q=0.9",
     }
 
+    try:
+        api_results = _search_api(q, headers)
+    except Exception:
+        api_results = None
+    if api_results is not None:
+        return _dedupe(api_results)[:MAX_RESULTS]
+
     results = []
     started = time.perf_counter()
-    try:
-        results.extend(_search_api(q, headers))
-    except Exception:
-        results = []
-
     for search_fn in (_search_google_html, _search_duckduckgo_html, _search_wikipedia):
         if time.perf_counter() - started >= SEARCH_BUDGET_SECONDS:
             break

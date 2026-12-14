@@ -10,7 +10,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from app.brain.agent_governor import AgentGovernor
-from app.memory.memory_manager import MemoryManager
+from memory.memory_manager import MemoryManager
 from app.perf import HAS_COMPILED_ACCELERATOR, score_governor_candidate_fast, score_memory_entry_fast
 
 

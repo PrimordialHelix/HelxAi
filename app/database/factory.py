@@ -160,13 +160,7 @@ class DatabaseFactory:
             # Get all conversations from source
             logger.info(f"Starting migration from {source_type} to {target_type}")
             
-            # This is a simplified migration - in practice, you'd want more robust
-            # error handling, progress tracking, and rollback capabilities
-            
-            # Get all user IDs (this would need to be implemented in each adapter)
-            # For now, we'll assume we can get conversations directly
-            
-# Migrate conversations, profiles, restrictions using adapter methods
+            # Adapters do not expose a user list, so check the known user IDs.
             users = ['user', 'primordialhelx', 'default', 'system', '']
             migrated_count = 0
             

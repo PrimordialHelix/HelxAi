@@ -335,7 +335,6 @@ class HelxHTTPRequestHandler(SimpleHTTPRequestHandler):
         self._apply_cors_headers()
         self.end_headers()
 
-    # [Rest of the methods remain exactly the same as original - do_GET, do_POST, etc.]
     def do_GET(self):
         parsed_path = urlparse(self.path)
         path_parts = [part for part in parsed_path.path.strip("/").split("/") if part]

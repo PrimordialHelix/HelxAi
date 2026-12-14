@@ -83,6 +83,7 @@ class ModelRouter:
             "i'm sorry, i cannot access",
             "provider unavailable",
             "ollama is configured as the offline provider",
+            "ollama is not ready",
             "ollama is running, but it cannot see",
             "ollama is running, but the model",
         ]

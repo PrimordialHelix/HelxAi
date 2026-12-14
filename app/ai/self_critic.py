@@ -24,7 +24,6 @@ class SelfCritic:
         """
         context = context or {}
         
-        # First, validate the original response
         validation_result = self.validator.validate_response(original_response, context)
         
         if validation_result["valid"]:
@@ -35,12 +34,9 @@ class SelfCritic:
                 "suggestions": []
             }
         
-        # If there are issues, perform critique
         issues = validation_result["issues"]
         suggestions = self.validator.get_suggestions(issues)
         
-        # For now, we'll return a modified response with warnings
-        # In a full implementation, this would call the AI model again
         critiqued_response = self._apply_critique(
             original_response, issues, suggestions
         )

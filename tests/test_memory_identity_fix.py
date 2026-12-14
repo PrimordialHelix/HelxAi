@@ -16,13 +16,13 @@ class MemoryIdentityTester:
         try:
             response = requests.get(f"{self.base_url}/api/status", timeout=30)
             if response.status_code == 200:
-                print("✓ Server is running")
+                print("[OK] Server is running")
                 return True
             else:
-                print(f"✗ Server returned status {response.status_code}")
+                print(f"[ERR] Server returned status {response.status_code}")
                 return False
         except requests.exceptions.RequestException as e:
-            print(f"✗ Cannot connect to server: {e}")
+            print(f"[ERR] Cannot connect to server: {e}")
             return False
     
     def create_conversation(self):
@@ -33,13 +33,13 @@ class MemoryIdentityTester:
             if response.status_code == 201:
                 data = response.json()
                 self.conversation_id = data["conversation"]["id"]
-                print(f"✓ Created conversation {self.conversation_id}")
+                print(f"[OK] Created conversation {self.conversation_id}")
                 return True
             else:
-                print(f"✗ Failed to create conversation: {response.status_code}")
+                print(f"[ERR] Failed to create conversation: {response.status_code}")
                 return False
         except Exception as e:
-            print(f"✗ Error creating conversation: {e}")
+            print(f"[ERR] Error creating conversation: {e}")
             return False
     
     def send_message(self, message: str) -> Dict[str, Any]:
@@ -76,7 +76,7 @@ class MemoryIdentityTester:
         
         status = self.get_provider_status()
         if "error" in status:
-            print(f"✗ Failed to get status: {status['error']}")
+            print(f"[ERR] Failed to get status: {status['error']}")
             return False
         
         identity_profile = status.get("identity_profile", {})
@@ -85,10 +85,10 @@ class MemoryIdentityTester:
         print(f"Current user name: {user_name}")
         
         if user_name == "Priti":
-            print("✓ Identity successfully updated to Priti")
+            print("[OK] Identity successfully updated to Priti")
             return True
         elif user_name == "Sam":
-            print("✗ Identity still shows Sam (not updated)")
+            print("[ERR] Identity still shows Sam (not updated)")
             return False
         else:
             print(f"? Identity shows unexpected name: {user_name}")
@@ -107,10 +107,10 @@ class MemoryIdentityTester:
         response = self.send_message(test_message)
         
         if "error" in response:
-            print(f"✗ Failed to send message: {response['error']}")
+            print(f"[ERR] Failed to send message: {response['error']}")
             return False
         
-        print("✓ Message sent successfully")
+        print("[OK] Message sent successfully")
         print(f"Response preview: {response.get('response', '')[:100]}...")
         
         # Check if the response mentions recent context or shows awareness of recent conversations
@@ -124,7 +124,7 @@ class MemoryIdentityTester:
         has_recent_context = any(indicator in response_text for indicator in recent_context_indicators)
         
         if has_recent_context:
-            print("✓ Response shows awareness of recent context")
+            print("[OK] Response shows awareness of recent context")
         else:
             print("? Response doesn't clearly show recent context awareness")
         
@@ -143,10 +143,10 @@ class MemoryIdentityTester:
         response = self.send_message(exam_message)
         
         if "error" in response:
-            print(f"✗ Failed to send message: {response['error']}")
+            print(f"[ERR] Failed to send message: {response['error']}")
             return False
         
-        print("✓ Exam message sent successfully")
+        print("[OK] Exam message sent successfully")
         
         # Check if the response shows proper exam context awareness
         response_text = response.get('response', '').lower()
@@ -158,7 +158,7 @@ class MemoryIdentityTester:
         has_exam_context = any(indicator in response_text for indicator in exam_context_indicators)
         
         if has_exam_context:
-            print("✓ Response shows proper exam context awareness")
+            print("[OK] Response shows exam context awareness")
         else:
             print("? Response doesn't clearly show exam context")
         
@@ -190,7 +190,7 @@ class MemoryIdentityTester:
                 result = test_func()
                 results.append((test_name, result))
             except Exception as e:
-                print(f"✗ {test_name} failed with exception: {e}")
+                print(f"[ERR] {test_name} failed with exception: {e}")
                 results.append((test_name, False))
         
         # Summary
@@ -202,15 +202,15 @@ class MemoryIdentityTester:
         total = len(results)
         
         for test_name, result in results:
-            status = "✓ PASS" if result else "✗ FAIL"
+            status = "[OK] PASS" if result else "[ERR] FAIL"
             print(f"{test_name}: {status}")
         
         print(f"\nOverall: {passed}/{total} tests passed")
         
         if passed == total:
-            print("🎉 All tests passed! Memory and identity fixes are working correctly.")
+            print("[OK] All memory and identity checks passed.")
         else:
-            print("⚠️  Some tests failed. Please review the implementation.")
+            print("[ERR] Some tests failed. Review the output above.")
         
         return passed == total
 

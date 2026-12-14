@@ -261,7 +261,7 @@ class HelxAITester:
         print(f"'{preview}'")
     
     def generate_report(self, results: List[Dict[str, Any]]):
-        """Generate a comprehensive test report."""
+        """Write the test report."""
         print(f"\n{'='*80}")
         print("COMPREHENSIVE TEST REPORT")
         print(f"{'='*80}")

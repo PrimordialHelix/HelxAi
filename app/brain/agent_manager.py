@@ -5,7 +5,11 @@ from .agent_governor import AgentGovernor
 from .emotion_agent import EmotionAgent
 from .knowledge_agent import KnowledgeAgent
 from .memory_agent import MemoryAgent
-from .planner_agent import PlannerAgent
+from .planner_agent import (
+    PlannerAgent,
+    explicitly_references_goal,
+    is_time_boxed_request,
+)
 from .meta_cognition_engine import MetaCognitionEngine
 from .goal_engine import GoalEngine
 from .response_aggregator import ResponseAggregator
@@ -35,10 +39,22 @@ class AgentManager:
 
     def _should_force_goal_planner(self, user_input: str, analysis: Dict, goal_result: Dict) -> bool:
         goal_events = set(goal_result.get("events", []))
-        if not (goal_result.get("goal_context", {}).get("has_active_goal") or goal_events):
+        goal_context = goal_result.get("goal_context", {})
+        active_goal = (
+            goal_context.get("active_goal")
+            or goal_result.get("active_goal")
+            or goal_result.get("paused_goal")
+        )
+        if not (goal_context.get("has_active_goal") or active_goal or goal_events):
             return False
 
         lower = (user_input or "").lower()
+        goal_title = (active_goal or {}).get("goal_text", "")
+        if explicitly_references_goal(user_input, goal_title):
+            return True
+        if is_time_boxed_request(user_input):
+            return False
+
         subtype = analysis.get("subtype")
         intent = analysis.get("intent", "info")
 
@@ -49,11 +65,7 @@ class AgentManager:
             "plan", "schedule", "steps", "strategy", "roadmap", "next step",
             "what should i do", "help me prepare", "todo", "to do",
         ]
-        goal_markers = [
-            "resume", "continue", "continue goal", "continue the plan",
-            "my goal", "that goal", "this goal", "progress", "next for the goal",
-        ]
-        return any(marker in lower for marker in planning_markers + goal_markers)
+        return any(marker in lower for marker in planning_markers)
 
     def _memory_snippet(self, memories: List[Dict]) -> str:
         lines = []

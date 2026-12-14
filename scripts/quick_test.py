@@ -32,7 +32,7 @@ def test_imports():
         return True
         
     except Exception as e:
-        print(f"\n❌ Import failed: {e}")
+        print(f"\n[ERR] Import failed: {e}")
         import traceback
         traceback.print_exc()
         return False
@@ -74,7 +74,7 @@ def test_basic_creation():
         return True
         
     except Exception as e:
-        print(f"\n❌ Object creation failed: {e}")
+        print(f"\n[ERR] Object creation failed: {e}")
         import traceback
         traceback.print_exc()
         return False

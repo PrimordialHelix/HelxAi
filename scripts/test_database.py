@@ -171,7 +171,7 @@ async def test_conversation_store_integration():
     """Test the conversation store with database integration."""
     print("\nTesting Conversation Store Integration...")
     
-    from app.memory.conversation_store import ConversationStore
+    from memory.conversation_store import ConversationStore
     
     # Create store
     store = ConversationStore()
@@ -247,11 +247,11 @@ async def main():
         await cleanup_test_files()
         
         print("\n" + "=" * 50)
-        print("✅ All tests passed successfully!")
+        print("[OK] All tests passed.")
         print("Database abstraction layer is working correctly.")
         
     except Exception as e:
-        print(f"\n❌ Test failed: {e}")
+        print(f"\n[ERR] Test failed: {e}")
         import traceback
         traceback.print_exc()
         return False

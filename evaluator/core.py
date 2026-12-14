@@ -29,16 +29,16 @@ class EvaluationLoop:
     def _ensure_server_running(self):
         try:
             requests.get(self.helx_url.replace('/api/chat', '/api/status'), timeout=5)
-            print("✅ Helx server already running")
+            print("[OK] Helx server already running")
         except:
-            print("🚀 Starting Helx server...")
+            print("[INFO] Starting Helx server...")
             cmd = "python app/helx_server.py"
             self.server_process = subprocess.Popen(cmd, shell=True, cwd='..', stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             time.sleep(3)
-            print("✅ Server started")
+            print("[OK] Server started")
 
     def run(self):
-        print("🚀 HELX Continuous Self-Improvement Loop")
+        print("[INFO] HELX Evaluation Loop")
         print(f"Stop condition: 15 consecutive avg>=4.0, no WRONG | Max {self.max_iter} iters")
 
         while self.iteration < self.max_iter and self.consec_success < 15:
@@ -49,14 +49,14 @@ class EvaluationLoop:
 
             # 1. Generate diverse 5 questions
             questions = self.generator.generate_questions(5)
-            print("\n📝 Generated questions:")
+            print("\n[INFO] Generated questions:")
             for i, q in enumerate(questions):
                 cat = q['category']
                 print(f"  {i+1}. [{cat}] {q['prompt'][:80]}...")
 
             # 2. Get recent improvements prefix
             improvs_prefix = self.improver.get_recent_improvements(5)
-            print(f"\n💡 Prompt prefix: {improvs_prefix[:100]}...")
+            print(f"\n[INFO] Prompt prefix: {improvs_prefix[:100]}...")
 
             # 3. Query Helx + time + response
             answers = []
@@ -72,7 +72,7 @@ class EvaluationLoop:
                 })
 
             # 4. Judge with time
-            print("\n🤖 Responses & Scores:")
+            print("\n[INFO] Responses and scores:")
             evals = []
             failed = []
             avg_scores = []
@@ -104,30 +104,30 @@ class EvaluationLoop:
             self.iter_log.append(log_entry)
             self._save_unified_log()
 
-            print(f"\n📊 ITER STATS: avg {iter_avg} | success {success_rate}% | failed {len(failed)}/5")
+            print(f"\n[INFO] Iteration stats: avg {iter_avg} | success {success_rate}% | failed {len(failed)}/5")
 
             if len(failed) == 0 and iter_avg >= 4.0:
                 self.consec_success += 1
-                print(f"✅ FULL PASS! Consec: {self.consec_success}/15")
+                print(f"[OK] Full pass. Consecutive: {self.consec_success}/15")
                 if self.consec_success >= 15:
-                    print("\n🎉 CONVERGENCE ACHIEVED! 15 consecutive high scores.")
+                    print("\n[OK] 15 consecutive high scores.")
                     self._print_final_report()
                     return
             else:
                 self.consec_success = 0
-                print("\n🔧 FAILURE DETECTED - IMPROVING...")
+                print("\n[WARN] Evaluation failed; analyzing results.")
                 if failed:
                     improvement = self.improver.analyze_failures(failed)
                     print(f"    {improvement}")
 
-            print("\n⏳ Next iteration...")
+            print("\n[INFO] Next iteration...")
             time.sleep(1)
 
-        print(f"\n🏁 Max iterations reached. Final consec: {self.consec_success}")
+        print(f"\n[INFO] Maximum iterations reached. Consecutive: {self.consec_success}")
         self._print_final_report()
 
     def _print_final_report(self):
-        print("\n📈 FINAL REPORT")
+        print("\n[INFO] Final report")
         if self.iter_log:
             all_avgs = [e['avg_score'] for e in self.iter_log]
             print(f"Avg over all iters: {statistics.mean(all_avgs):.2f}")
@@ -139,7 +139,7 @@ class EvaluationLoop:
         log_path = "data/helx_test_log.json"
         with open(log_path, "w") as f:
             json.dump(self.iter_log, f, indent=2)
-        print(f"💾 Unified log: {log_path}")
+        print(f"[INFO] Unified log: {log_path}")
 
     def _query_helx(self, message: str) -> str:
         try:
@@ -158,7 +158,7 @@ class EvaluationLoop:
                 return content.get('content', str(content))
             return str(content)
         except requests.exceptions.RequestException as e:
-            print(f"❌ API Error: {e}")
+            print(f"[ERR] API error: {e}")
             return "HELX API UNAVAILABLE - Provider issue detected"
         except Exception as e:
             return f"ERROR: {str(e)}"

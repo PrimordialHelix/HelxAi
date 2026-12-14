@@ -16,8 +16,7 @@ class NormalMode:
         # Check for unknown/unanswerable questions
         if self._is_unanswerable_question(user_input):
             return "I don't have enough information to answer that question accurately. Could you provide more context or ask something more specific?"
-        
-        # If AI is available, USE IT - no placeholder text
+
         if model_router:
             try:
                 # Get AI response directly from ModelRouter

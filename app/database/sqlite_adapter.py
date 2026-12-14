@@ -284,9 +284,7 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
             raise QueryError(f"Failed to search conversations: {e}")
     
     async def semantic_search(self, query: str, user_id: str, limit: int = 10) -> List[ConversationRecord]:
-        """Search conversations using semantic similarity (placeholder)."""
-        # SQLite adapter doesn't support semantic search natively
-        # This would require vector database integration
+        """Return no results because SQLite storage has no semantic index."""
         logger.warning("Semantic search not supported in SQLite adapter")
         return []
     

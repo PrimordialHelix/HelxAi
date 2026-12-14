@@ -192,7 +192,7 @@ def test_web_ui():
     try:
         ui_file = PROJECT_ROOT / "ui" / "helx_integrated.html"
         if not ui_file.exists():
-            print("✗ Web UI file missing")
+            print("[ERR] Web UI file missing")
             return False
         
         content = ui_file.read_text(encoding="utf-8")
@@ -226,7 +226,7 @@ def test_requirements():
     try:
         req_file = PROJECT_ROOT / "requirements.txt"
         if not req_file.exists():
-            print("✗ requirements.txt missing")
+            print("[ERR] requirements.txt missing")
             return False
         
         content = req_file.read_text(encoding="utf-8")
@@ -259,8 +259,8 @@ def run_basic_chat_test():
     print("Testing basic chat functionality...")
     try:
         # Import main components
-        from app.memory.conversation_store import ConversationStore
-        from app.memory.user_profile import UserProfileStore
+        from memory.conversation_store import ConversationStore
+        from memory.user_profile import UserProfileStore
         
         # Test conversation store
         store = ConversationStore()

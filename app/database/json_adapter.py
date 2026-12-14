@@ -2,8 +2,7 @@
 """
 JSON file storage adapter for HelxAI.
 
-This adapter provides backward compatibility with the existing JSON-based storage
-system while implementing the new database interface.
+This adapter stores database records in JSON files.
 """
 
 import asyncio
@@ -28,8 +27,7 @@ class JSONDatabaseAdapter(DatabaseInterface):
     """
     JSON file-based database adapter.
     
-    Provides backward compatibility with existing JSON storage while implementing
-    the new database interface for seamless migration.
+    Stores conversations, profiles, restrictions, and interactions in JSON files.
     """
     
     def __init__(self, data_dir: str = "data/", backup_dir: str = "backups/", **kwargs):
@@ -246,9 +244,7 @@ class JSONDatabaseAdapter(DatabaseInterface):
             raise QueryError(f"Failed to search conversations: {e}")
     
     async def semantic_search(self, query: str, user_id: str, limit: int = 10) -> List[ConversationRecord]:
-        """Search conversations using semantic similarity (placeholder)."""
-        # JSON adapter doesn't support semantic search
-        # This would require vector database integration
+        """Return no results because JSON storage has no semantic index."""
         logger.warning("Semantic search not supported in JSON adapter")
         return []
     

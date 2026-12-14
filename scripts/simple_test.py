@@ -90,7 +90,7 @@ async def test_basic_functionality():
         return True
         
     except Exception as e:
-        print(f"\n❌ Test failed: {e}")
+        print(f"\n[ERR] Test failed: {e}")
         import traceback
         traceback.print_exc()
         return False

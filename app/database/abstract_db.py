@@ -37,7 +37,7 @@ class MessageRecord:
 
 @dataclass
 class ConversationRecord:
-    """Represents a conversation with enhanced metadata."""
+    """Represents a conversation and its metadata."""
     id: str
     user_id: str
     title: str
@@ -73,7 +73,7 @@ class InteractionRecord:
 
 @dataclass
 class UserProfileRecord:
-    """Enhanced user profile with comprehensive data."""
+    """Stores a user's profile and interaction data."""
     user_id: str
     preferences: Dict[str, Any]
     restrictions: List[RestrictionRecord]
