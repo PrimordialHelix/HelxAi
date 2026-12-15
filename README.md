@@ -1,5 +1,7 @@
 # HelxAI
 
+Built by [PrimordialHelix](https://primordialhelix.github.io/)
+
 HelxAI is a local-first Python assistant with a web interface, conversation
 memory, planning and knowledge agents, and configurable hosted or local model
 providers.
