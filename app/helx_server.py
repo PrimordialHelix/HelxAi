@@ -26,7 +26,7 @@ if str(PROJECT_DIR) not in sys.path:
 
 from brain import BrainRouter
 from memory.conversation_store import ConversationStore
-from orchestrator import AlfredMasterOrchestrator
+from orchestrator import HelxMasterOrchestrator
 from speech.speech_to_text import transcribe_speech
 from speech.text_to_speech import speak_text
 from app.tools.google_search import search_google
@@ -74,7 +74,7 @@ class HelxHTTPRequestHandler(SimpleHTTPRequestHandler):
     @classmethod
     def _get_orchestrator(cls):
         if cls.orchestrator_instance is None:
-            cls.orchestrator_instance = AlfredMasterOrchestrator(PROJECT_DIR.parent)
+            cls.orchestrator_instance = HelxMasterOrchestrator(PROJECT_DIR.parent)
         return cls.orchestrator_instance
 
     def _apply_cors_headers(self):
@@ -95,7 +95,7 @@ class HelxHTTPRequestHandler(SimpleHTTPRequestHandler):
             return True
         except OSError as error:
             if self._is_client_disconnect(error):
-                logging.debug("Client disconnected while Alfred was writing a response.")
+                logging.debug("Client disconnected while HelxAI was writing a response.")
                 self.close_connection = True
                 return False
             raise

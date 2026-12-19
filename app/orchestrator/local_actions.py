@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 
-class AlfredLocalActions:
-    """Safe Jarvis-style local actions restricted to the AI workspace."""
+class HelxLocalActions:
+    """Local workspace actions restricted to the AI workspace."""
 
     def __init__(self, workspace_root: Path) -> None:
         self.workspace_root = workspace_root.resolve()
@@ -90,7 +90,7 @@ class AlfredLocalActions:
         todo_files = self._todo_files()
         return (
             f"AI workspace status: {len(projects)} top-level project folders are present in "
-            f"{self.workspace_root}. Alfred worklog files found: {len(todo_files)}."
+            f"{self.workspace_root}. HelxAI worklog files found: {len(todo_files)}."
         )
 
     def _handle_list_projects(self, _: str) -> str:
@@ -103,7 +103,7 @@ class AlfredLocalActions:
     def _handle_read_todo(self, _: str) -> str:
         todo_files = self._todo_files()
         if not todo_files:
-            return "No Alfred TODO or worklog file was found yet."
+            return "No HelxAI TODO or worklog file was found yet."
         latest = todo_files[0]
         try:
             lines = latest.read_text(encoding="utf-8").splitlines()
@@ -112,7 +112,7 @@ class AlfredLocalActions:
 
         preview = [line.strip() for line in lines if line.strip()][:8]
         body = " ".join(preview)
-        return f"Latest Alfred worklog is {latest.name}. Preview: {body[:700]}"
+        return f"Latest HelxAI worklog is {latest.name}. Preview: {body[:700]}"
 
     def _project_directories(self) -> List[str]:
         items = []
@@ -122,12 +122,12 @@ class AlfredLocalActions:
         return sorted(items)
 
     def _todo_files(self) -> List[Path]:
-        alfred_dir = self.workspace_root / "Alfred"
-        if not alfred_dir.exists():
+        helx_dir = self.workspace_root / "HelxAi"
+        if not helx_dir.exists():
             return []
         files = [
             path
-            for path in alfred_dir.iterdir()
+            for path in helx_dir.iterdir()
             if path.is_file() and path.name.startswith("TODO_") and path.suffix == ".txt"
         ]
         return sorted(files, key=lambda path: path.stat().st_mtime, reverse=True)

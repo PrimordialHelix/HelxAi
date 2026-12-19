@@ -13,8 +13,8 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
-from app.orchestrator.local_actions import AlfredLocalActions
-from app.orchestrator.master_orchestrator import AlfredMasterOrchestrator
+from app.orchestrator.local_actions import HelxLocalActions
+from app.orchestrator.master_orchestrator import HelxMasterOrchestrator
 
 
 class FakeBrain:
@@ -33,11 +33,10 @@ class LocalActionsTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.workspace_root = Path(self._tmp.name)
-        alfred_dir = self.workspace_root / "Alfred"
-        alfred_dir.mkdir()
-        (alfred_dir / "TODO_2026.txt").write_text("Task 1: Run CI checks\n", encoding="utf-8")
-        (self.workspace_root / "HelxAi").mkdir()
-        self.actions = AlfredLocalActions(self.workspace_root)
+        helx_dir = self.workspace_root / "HelxAi"
+        helx_dir.mkdir()
+        (helx_dir / "TODO_2026.txt").write_text("Task 1: Run CI checks\n", encoding="utf-8")
+        self.actions = HelxLocalActions(self.workspace_root)
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
@@ -53,13 +52,13 @@ class LocalActionsTests(unittest.TestCase):
         result = self.actions.execute("show worklog")
         self.assertIsNotNone(result)
         self.assertEqual(result["action"], "read_todo")
-        self.assertIn("Latest Alfred worklog", result["response"])
+        self.assertIn("Latest HelxAI worklog", result["response"])
 
 
 class MasterOrchestratorTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.orchestrator = AlfredMasterOrchestrator(Path(self._tmp.name))
+        self.orchestrator = HelxMasterOrchestrator(Path(self._tmp.name))
         self.brain = FakeBrain()
 
     def tearDown(self) -> None:
@@ -73,7 +72,7 @@ class MasterOrchestratorTests(unittest.TestCase):
     def test_brain_route_builds_core_trace(self) -> None:
         result = self.orchestrator.handle(user_input="explain neural networks", brain=self.brain)
         self.assertEqual(result["provider"], "groq")
-        self.assertIn("alfred_core", result["route"])
+        self.assertIn("helx_core", result["route"])
         self.assertIn("provider_router", result["route"])
 
 

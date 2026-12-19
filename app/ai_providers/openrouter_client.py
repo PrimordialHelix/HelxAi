@@ -41,8 +41,8 @@ class OpenRouterClient:
         }
         headers = {
             "Authorization": f"Bearer {self.api_key}",
-            "HTTP-Referer": "https://github.com/ALFRED-assistant",
-            "X-Title": "ALFRED Assistant",
+            "HTTP-Referer": os.getenv("OPENROUTER_REFERER", "http://localhost:8080"),
+            "X-Title": "HelxAI Assistant",
             "Content-Type": "application/json",
         }
         try:

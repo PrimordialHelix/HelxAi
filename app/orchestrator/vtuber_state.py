@@ -4,7 +4,7 @@ from typing import Dict
 
 
 def build_avatar_state(*, user_input: str, response: str, provider: str, emotion_state: Dict[str, object] | None = None) -> Dict[str, object]:
-    """Map Alfred response context to a lightweight VTuber/avatar state."""
+    """Map HelxAI response context to a lightweight VTuber/avatar state."""
     emotion_state = emotion_state or {}
     lowered_input = (user_input or "").lower()
     lowered_response = (response or "").lower()

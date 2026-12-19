@@ -5,18 +5,18 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from app.orchestrator.local_actions import AlfredLocalActions
+from app.orchestrator.local_actions import HelxLocalActions
 from app.orchestrator.vtuber_state import build_avatar_state
 
 logger = logging.getLogger(__name__)
 
 
-class AlfredMasterOrchestrator:
-    """UnifiedAI-inspired top-level router for Alfred."""
+class HelxMasterOrchestrator:
+    """Top-level request router for HelxAI."""
 
     def __init__(self, workspace_root: Path) -> None:
         self.workspace_root = workspace_root.resolve()
-        self.local_actions = AlfredLocalActions(self.workspace_root)
+        self.local_actions = HelxLocalActions(self.workspace_root)
         self._executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="helx-brain")
         self.last_trace: Dict[str, object] = {
             "route": ["master_orchestrator"],
@@ -128,7 +128,7 @@ class AlfredMasterOrchestrator:
         if any(token in lowered for token in ["screen", "vision", "see", "look at"]):
             route.append("vision_adapter")
 
-        route.append("alfred_core")
+        route.append("helx_core")
         if provider == "failsafe":
             route.append("fallback_guard")
 

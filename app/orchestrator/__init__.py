@@ -1,5 +1,5 @@
-"""Unified orchestration layer for Alfred."""
+"""Unified orchestration layer for HelxAI."""
 
-from .master_orchestrator import AlfredMasterOrchestrator
+from .master_orchestrator import HelxMasterOrchestrator
 
-__all__ = ["AlfredMasterOrchestrator"]
+__all__ = ["HelxMasterOrchestrator"]
