@@ -4,6 +4,7 @@ import time
 import traceback
 from urllib.parse import parse_qs, urlparse
 
+from helxai.coding_agent import CodeWorkspace, extract_proposed_edits
 from helxai.config import load_user_settings, save_user_settings
 from helxai.speech.speech_to_text import transcribe_speech
 from helxai.speech.text_to_speech import speak_text
@@ -13,6 +14,31 @@ from helxai.tools.google_search import search_google
 
 class ServerRoutesMixin:
     """HTTP route dispatchers for the Helx web UI and JSON API."""
+
+    code_workspace_instance = None
+
+    @classmethod
+    def _get_code_workspace(cls):
+        if cls.code_workspace_instance is None:
+            cls.code_workspace_instance = CodeWorkspace()
+        return cls.code_workspace_instance
+
+    @staticmethod
+    def _build_coding_prompt(user_message, context_text, small_model=False):
+        if small_model:
+            return (
+                "You are a local coding assistant. Be brief. "
+                "To edit a file, output a fenced block starting with ```edit:relative/path "
+                "containing the full updated file.\n\n"
+                f"{context_text}\n\nRequest: {user_message}"
+            )
+        return (
+            "You are HelxAI Coding Agent working strictly inside the selected workspace. "
+            "Explain your plan briefly. Whenever you propose a file change, emit a fenced "
+            "code block with header ```edit:<relative/path> containing the complete updated "
+            "file content.\n\n"
+            f"{context_text}\n\nUser request: {user_message}"
+        )
 
     def do_OPTIONS(self):
         self.send_response(204)
@@ -193,6 +219,27 @@ class ServerRoutesMixin:
             self._send_json({"conversation": conversation})
             return
 
+        if parsed_path.path == "/api/code/tree":
+            self._send_json(self._get_code_workspace().get_status())
+            return
+
+        if parsed_path.path == "/api/code/file":
+            params = parse_qs(parsed_path.query)
+            rel_path = (params.get("path") or [""])[0]
+            try:
+                payload = self._get_code_workspace().read_file(rel_path)
+            except PermissionError as error:
+                self._send_json({"error": str(error)}, status=403)
+                return
+            except FileNotFoundError as error:
+                self._send_json({"error": str(error)}, status=404)
+                return
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            self._send_json(payload)
+            return
+
         self._send_json({"error": "Not Found"}, status=404)
 
     def do_POST(self):
@@ -366,6 +413,120 @@ class ServerRoutesMixin:
         if parsed_path.path == "/api/models/unload":
             status = self._get_model_manager().unload_model()
             self._send_json(status)
+            return
+
+        if parsed_path.path == "/api/code/workspace":
+            try:
+                data = self._read_json_body()
+                payload = self._get_code_workspace().set_workspace(data.get("path", ""))
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            self._send_json(payload)
+            return
+
+        if parsed_path.path == "/api/code/chat":
+            try:
+                data = self._read_json_body()
+                raw_message = data.get("message", "")
+                if not isinstance(raw_message, str) or not raw_message.strip():
+                    raise ValueError("Message must be a non-empty string")
+                user_message = raw_message.strip()
+                permission_mode = str(data.get("permission_mode", "ask")).strip().lower()
+                if permission_mode not in {"ask", "auto"}:
+                    raise ValueError("permission_mode must be 'ask' or 'auto'")
+                small_model = bool(data.get("small_model", False))
+                active_file = data.get("active_file")
+                if active_file is not None and not isinstance(active_file, str):
+                    raise ValueError("active_file must be a string")
+                workspace = self._get_code_workspace()
+                ctx = workspace.build_context(
+                    user_message,
+                    active_file=active_file,
+                    small_model=small_model,
+                )
+            except PermissionError as error:
+                self._send_json({"error": str(error)}, status=403)
+                return
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+
+            prompt = self._build_coding_prompt(
+                user_message,
+                ctx["context_text"],
+                small_model=small_model,
+            )
+            try:
+                reply = self.brain.respond(prompt, private_mode=True)
+            except Exception as error:
+                logging.exception("code_chat_error error=%s", error)
+                self._send_json(
+                    {"error": "Coding agent failed to generate a response."},
+                    status=500,
+                )
+                return
+
+            edits = []
+            blocked_edits = []
+            for rel_path, new_content in extract_proposed_edits(reply):
+                try:
+                    staged = workspace.propose_edit(rel_path, new_content)
+                    if permission_mode == "auto":
+                        staged = workspace.apply_edit(staged["id"])
+                    edits.append(staged)
+                except (PermissionError, ValueError) as error:
+                    blocked_edits.append({"path": rel_path, "error": str(error)})
+
+            self._send_json(
+                {
+                    "response": reply,
+                    "edits": edits,
+                    "blocked_edits": blocked_edits,
+                    "permission_mode": permission_mode,
+                    "small_model": small_model,
+                    "context_chars": ctx["char_count"],
+                    "snippets": ctx["snippets"],
+                    "provider": getattr(self.brain, "last_provider", "local")
+                    if self.brain
+                    else "local",
+                }
+            )
+            return
+
+        if parsed_path.path == "/api/code/apply":
+            try:
+                data = self._read_json_body()
+                edit_id = data.get("edit_id", "")
+                if not isinstance(edit_id, str) or not edit_id.strip():
+                    raise ValueError("edit_id is required")
+                applied = self._get_code_workspace().apply_edit(edit_id.strip())
+            except KeyError as error:
+                self._send_json({"error": str(error)}, status=404)
+                return
+            except PermissionError as error:
+                self._send_json({"error": str(error)}, status=403)
+                return
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            self._send_json({"edit": applied, "status": "applied"})
+            return
+
+        if parsed_path.path == "/api/code/reject":
+            try:
+                data = self._read_json_body()
+                edit_id = data.get("edit_id", "")
+                if not isinstance(edit_id, str) or not edit_id.strip():
+                    raise ValueError("edit_id is required")
+                rejected = self._get_code_workspace().reject_edit(edit_id.strip())
+            except KeyError as error:
+                self._send_json({"error": str(error)}, status=404)
+                return
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            self._send_json({"edit": rejected, "status": "rejected"})
             return
 
         if parsed_path.path == "/api/tts":

@@ -6,8 +6,15 @@
     activeConversationId: null,
     privateMode: false,
     mode: "normal",
+    sidebarMode: "normal",
     agentActive: false,
     persona: "Helpful",
+    codeWorkspaceRoot: null,
+    codeWorkspaceName: "",
+    codeTree: [],
+    codeActiveFile: null,
+    codePermissionMode: "ask",
+    codeSmallModel: false,
     voiceSupported: false,
     voiceEnabled: false,
     thinkingEnabled: true,
@@ -50,6 +57,26 @@
     settingsTabView: document.getElementById("settingsTabView"),
     sidebarChatModeBtn: document.getElementById("sidebarChatModeBtn"),
     sidebarAgentModeBtn: document.getElementById("sidebarAgentModeBtn"),
+    sidebarCodeModeBtn: document.getElementById("sidebarCodeModeBtn"),
+    codeTopBar: document.getElementById("codeTopBar"),
+    codeStatusDot: document.getElementById("codeStatusDot"),
+    codeWorkspaceLabel: document.getElementById("codeWorkspaceLabel"),
+    codePermAskBtn: document.getElementById("codePermAskBtn"),
+    codePermAutoBtn: document.getElementById("codePermAutoBtn"),
+    codeSmallModelBtn: document.getElementById("codeSmallModelBtn"),
+    codeSelectFolderBtn: document.getElementById("codeSelectFolderBtn"),
+    codeFolderBar: document.getElementById("codeFolderBar"),
+    codeFolderInput: document.getElementById("codeFolderInput"),
+    codeFolderSubmitBtn: document.getElementById("codeFolderSubmitBtn"),
+    codeFolderCancelBtn: document.getElementById("codeFolderCancelBtn"),
+    codeTreeDrawer: document.getElementById("codeTreeDrawer"),
+    codeTreeRefreshBtn: document.getElementById("codeTreeRefreshBtn"),
+    codeTreeList: document.getElementById("codeTreeList"),
+    codeFilePreview: document.getElementById("codeFilePreview"),
+    codePreviewPath: document.getElementById("codePreviewPath"),
+    codePreviewMeta: document.getElementById("codePreviewMeta"),
+    codePreviewCloseBtn: document.getElementById("codePreviewCloseBtn"),
+    codePreviewBody: document.getElementById("codePreviewBody"),
     conversationSearch: document.getElementById("conversationSearch"),
     sidebarPrivateBadge: document.getElementById("sidebarPrivateBadge"),
     conversationList: document.getElementById("conversationList"),
@@ -247,12 +274,293 @@
     dom.popTempSlider.value = String(state.temperature);
   }
 
-  function setAgentMode(enabled) {
-    state.agentActive = Boolean(enabled);
+  function setSidebarMode(nextMode) {
+    const normalized = nextMode === "code" ? "code" : nextMode === "agent" ? "agent" : "normal";
+    state.sidebarMode = normalized;
+    state.agentActive = normalized === "agent";
+    const isCode = normalized === "code";
     dom.composerAgentBtn.setAttribute("aria-pressed", String(state.agentActive));
     dom.composerAgentDot.className = "dot " + (state.agentActive ? "dot-ok" : "dot-muted");
-    dom.sidebarChatModeBtn.classList.toggle("is-active", !state.agentActive);
-    dom.sidebarAgentModeBtn.classList.toggle("is-active", state.agentActive);
+    dom.sidebarChatModeBtn.classList.toggle("is-active", normalized === "normal");
+    dom.sidebarAgentModeBtn.classList.toggle("is-active", normalized === "agent");
+    dom.sidebarCodeModeBtn.classList.toggle("is-active", isCode);
+    dom.codeTopBar.hidden = !isCode;
+    dom.codeTreeDrawer.hidden = !isCode;
+    dom.chatTabView.classList.toggle("code-mode-active", isCode);
+    dom.promptInput.placeholder = isCode
+      ? "Ask Coding Agent to inspect or edit files..."
+      : "Message...";
+    if (isCode) {
+      refreshCodeTree();
+    }
+  }
+
+  function setAgentMode(enabled) {
+    setSidebarMode(enabled ? "agent" : "normal");
+  }
+
+  function setCodePermissionMode(perm) {
+    const next = perm === "auto" ? "auto" : "ask";
+    state.codePermissionMode = next;
+    dom.codePermAskBtn.classList.toggle("is-active", next === "ask");
+    dom.codePermAutoBtn.classList.toggle("is-active", next === "auto");
+  }
+
+  function renderCodeTree() {
+    clearChildren(dom.codeTreeList);
+    if (!state.codeWorkspaceRoot) {
+      const note = document.createElement("div");
+      note.className = "muted-note";
+      note.style.padding = "8px";
+      note.textContent = "Select a folder to browse files.";
+      dom.codeTreeList.appendChild(note);
+      return;
+    }
+    if (!state.codeTree.length) {
+      const note = document.createElement("div");
+      note.className = "muted-note";
+      note.style.padding = "8px";
+      note.textContent = "Folder is empty.";
+      dom.codeTreeList.appendChild(note);
+      return;
+    }
+    state.codeTree.forEach((entry) => {
+      const indent = Math.min(Number(entry.depth || 0), 6) * 12 + 6;
+      if (entry.type === "dir") {
+        const dirEl = document.createElement("div");
+        dirEl.className = "code-tree-item code-tree-dir mono";
+        dirEl.style.paddingLeft = indent + "px";
+        dirEl.textContent = entry.name + "/";
+        dom.codeTreeList.appendChild(dirEl);
+        return;
+      }
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "code-tree-item mono" + (state.codeActiveFile === entry.path ? " is-active" : "");
+      btn.style.paddingLeft = indent + "px";
+      btn.textContent = entry.name;
+      btn.title = entry.path;
+      btn.addEventListener("click", () => openCodeFile(entry.path));
+      dom.codeTreeList.appendChild(btn);
+    });
+  }
+
+  async function refreshCodeTree() {
+    try {
+      const data = await apiJson("/api/code/tree");
+      state.codeWorkspaceRoot = data.root || null;
+      state.codeWorkspaceName = data.name || "";
+      state.codeTree = Array.isArray(data.tree) ? data.tree : [];
+      dom.codeStatusDot.className = "dot " + (state.codeWorkspaceRoot ? "dot-ok" : "dot-muted");
+      dom.codeWorkspaceLabel.textContent = state.codeWorkspaceRoot
+        ? state.codeWorkspaceName
+        : "No folder selected";
+      dom.codeWorkspaceLabel.title = state.codeWorkspaceRoot || "";
+      renderCodeTree();
+    } catch (err) {
+      showError("Could not load workspace tree: " + err.message);
+    }
+  }
+
+  async function openCodeWorkspace(folderPath) { 
+    const cleaned = String(folderPath || "").trim();
+    if (!cleaned) {
+      showError("Enter a folder path to open.");
+      return;
+    }
+    hideError();
+    try {
+      const data = await apiJson("/api/code/workspace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: cleaned }),
+      });
+      state.codeWorkspaceRoot = data.root || null;
+      state.codeWorkspaceName = data.name || "";
+      state.codeTree = Array.isArray(data.tree) ? data.tree : [];
+      state.codeActiveFile = null;
+      dom.codeFilePreview.hidden = true;
+      dom.codeFolderBar.hidden = true;
+      dom.codeStatusDot.className = "dot dot-ok";
+      dom.codeWorkspaceLabel.textContent = state.codeWorkspaceName || state.codeWorkspaceRoot;
+      dom.codeWorkspaceLabel.title = state.codeWorkspaceRoot || "";
+      renderCodeTree();
+    } catch (err) {
+      showError("Could not open folder: " + err.message);
+    }
+  }
+
+  async function selectCodeFolder() {
+    if (
+      window.pywebview &&
+      window.pywebview.api &&
+      typeof window.pywebview.api.select_folder === "function"
+    ) {
+      try {
+        const chosen = await window.pywebview.api.select_folder();
+        if (chosen) {
+          await openCodeWorkspace(chosen);
+        }
+        return;
+      } catch (_err) {
+        // Fall back to inline path input.
+      }
+    }
+    dom.codeFolderBar.hidden = !dom.codeFolderBar.hidden;
+    if (!dom.codeFolderBar.hidden) {
+      if (state.codeWorkspaceRoot && !dom.codeFolderInput.value) {
+        dom.codeFolderInput.value = state.codeWorkspaceRoot;
+      }
+      dom.codeFolderInput.focus();
+    }
+  }
+
+  async function openCodeFile(relPath) {
+    hideError();
+    try {
+      const file = await apiJson("/api/code/file?path=" + encodeURIComponent(relPath));
+      state.codeActiveFile = file.path;
+      dom.codePreviewPath.textContent = file.path;
+      dom.codePreviewMeta.textContent = file.lines + " lines";
+      dom.codePreviewBody.textContent = file.content || "";
+      dom.codeFilePreview.hidden = false;
+      renderCodeTree();
+    } catch (err) {
+      showError("Could not read file: " + err.message);
+    }
+  }
+
+  function buildDiffCard(edit) {
+    const card = document.createElement("section");
+    card.className = "diff-card";
+
+    const header = document.createElement("div");
+    header.className = "diff-card-header";
+
+    const meta = document.createElement("div");
+    meta.className = "diff-card-meta";
+
+    const pathEl = document.createElement("span");
+    pathEl.className = "mono";
+    pathEl.textContent = edit.path || "file";
+    meta.appendChild(pathEl);
+
+    const addEl = document.createElement("span");
+    addEl.className = "mono diff-stat-add";
+    addEl.textContent = "+" + Number(edit.additions || 0);
+    meta.appendChild(addEl);
+
+    const delEl = document.createElement("span");
+    delEl.className = "mono diff-stat-del";
+    delEl.textContent = "-" + Number(edit.deletions || 0);
+    meta.appendChild(delEl);
+
+    const badge = document.createElement("span");
+    badge.className = "diff-status-badge";
+    const setBadgeState = (status) => {
+      badge.className = "diff-status-badge";
+      if (status === "applied") {
+        badge.classList.add("is-applied");
+        badge.textContent = "Applied";
+      } else if (status === "rejected") {
+        badge.classList.add("is-rejected");
+        badge.textContent = "Rejected";
+      } else {
+        badge.textContent = "Pending";
+      }
+    };
+    setBadgeState(edit.status);
+
+    header.appendChild(meta);
+    header.appendChild(badge);
+    card.appendChild(header);
+
+    const body = document.createElement("div");
+    body.className = "diff-body";
+    const diffLines = String(edit.diff || "").split("\n");
+    if (!diffLines.length || (diffLines.length === 1 && !diffLines[0])) {
+      const lineEl = document.createElement("div");
+      lineEl.className = "diff-line diff-ctx";
+      lineEl.textContent = "(No textual diff)";
+      body.appendChild(lineEl);
+    } else {
+      diffLines.forEach((line) => {
+        const lineEl = document.createElement("div");
+        if (line.startsWith("@@")) {
+          lineEl.className = "diff-line diff-hunk";
+        } else if (line.startsWith("+") && !line.startsWith("+++")) {
+          lineEl.className = "diff-line diff-add";
+        } else if (line.startsWith("-") && !line.startsWith("---")) {
+          lineEl.className = "diff-line diff-del";
+        } else {
+          lineEl.className = "diff-line diff-ctx";
+        }
+        lineEl.textContent = line;
+        body.appendChild(lineEl);
+      });
+    }
+    card.appendChild(body);
+
+    if (edit.status === "pending") {
+      const footer = document.createElement("div");
+      footer.className = "diff-card-footer";
+
+      const rejectBtn = document.createElement("button");
+      rejectBtn.type = "button";
+      rejectBtn.className = "ghost-btn";
+      rejectBtn.textContent = "Reject";
+
+      const applyBtn = document.createElement("button");
+      applyBtn.type = "button";
+      applyBtn.className = "primary-btn";
+      applyBtn.textContent = "Apply";
+
+      applyBtn.addEventListener("click", async () => {
+        applyBtn.disabled = true;
+        rejectBtn.disabled = true;
+        try {
+          await apiJson("/api/code/apply", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ edit_id: edit.id }),
+          });
+          setBadgeState("applied");
+          footer.hidden = true;
+          await refreshCodeTree();
+          if (state.codeActiveFile === edit.path) {
+            await openCodeFile(edit.path);
+          }
+        } catch (err) {
+          applyBtn.disabled = false;
+          rejectBtn.disabled = false;
+          showError("Apply failed: " + err.message);
+        }
+      });
+
+      rejectBtn.addEventListener("click", async () => {
+        applyBtn.disabled = true;
+        rejectBtn.disabled = true;
+        try {
+          await apiJson("/api/code/reject", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ edit_id: edit.id }),
+          });
+          setBadgeState("rejected");
+          footer.hidden = true;
+        } catch (err) {
+          applyBtn.disabled = false;
+          rejectBtn.disabled = false;
+          showError("Reject failed: " + err.message);
+        }
+      });
+
+      footer.appendChild(rejectBtn);
+      footer.appendChild(applyBtn);
+      card.appendChild(footer);
+    }
+
+    return card;
   }
 
   function setStreaming(isStreaming) {
@@ -1053,6 +1361,63 @@
     }
   }
 
+  async function sendCodeMessage(text) {
+    if (!state.codeWorkspaceRoot) {
+      showError("Select a workspace folder before messaging the Coding Agent.");
+      dom.codeFolderBar.hidden = false;
+      dom.codeFolderInput.focus();
+      return;
+    }
+
+    appendMessage("user", text);
+    const assistantNode = appendMessage("assistant", "Analyzing workspace...");
+    state.abortController = new AbortController();
+    setStreaming(true);
+
+    try {
+      const result = await apiJson("/api/code/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: state.abortController.signal,
+        body: JSON.stringify({
+          message: text,
+          permission_mode: state.codePermissionMode,
+          small_model: state.codeSmallModel,
+          active_file: state.codeActiveFile,
+        }),
+      });
+
+      renderSafeMarkdown(assistantNode.body, result.response || "");
+      const edits = Array.isArray(result.edits) ? result.edits : [];
+      edits.forEach((edit) => {
+        assistantNode.article.appendChild(buildDiffCard(edit));
+      });
+      const blocked = Array.isArray(result.blocked_edits) ? result.blocked_edits : [];
+      if (blocked.length) {
+        const warn = document.createElement("div");
+        warn.className = "muted-note mono";
+        warn.style.marginTop = "8px";
+        warn.textContent = "Blocked out-of-workspace edit(s): " + blocked.map((b) => b.path).join(", ");
+        assistantNode.article.appendChild(warn);
+      }
+      if (state.codePermissionMode === "auto" && edits.length) {
+        await refreshCodeTree();
+        if (state.codeActiveFile) {
+          await openCodeFile(state.codeActiveFile);
+        }
+      }
+    } catch (err) {
+      const message = (err && err.message) || "Coding agent request failed.";
+      showError(message);
+      renderSafeMarkdown(assistantNode.body, "Error: " + message);
+    } finally {
+      state.abortController = null;
+      setStreaming(false);
+      dom.promptInput.focus();
+      scrollToBottom();
+    }
+  }
+
   async function sendMessage(rawText) {
     const text = String(rawText || "").trim();
     if (!text || state.streaming) {
@@ -1062,6 +1427,11 @@
     hideError();
     dom.promptInput.value = "";
     resizeTextarea();
+
+    if (state.sidebarMode === "code") {
+      await sendCodeMessage(text);
+      return;
+    }
 
     appendMessage("user", text);
     const assistantNode = appendMessage("assistant", "Thinking...");
@@ -1826,9 +2196,35 @@
   dom.unloadModelBtn.addEventListener("click", unloadLocalModel);
   dom.openModelsFromSwitcherBtn.addEventListener("click", () => switchTab("models"));
 
-  dom.sidebarChatModeBtn.addEventListener("click", () => setAgentMode(false));
-  dom.sidebarAgentModeBtn.addEventListener("click", () => setAgentMode(true));
+  dom.sidebarChatModeBtn.addEventListener("click", () => setSidebarMode("normal"));
+  dom.sidebarAgentModeBtn.addEventListener("click", () => setSidebarMode("agent"));
+  dom.sidebarCodeModeBtn.addEventListener("click", () => setSidebarMode("code"));
   dom.composerAgentBtn.addEventListener("click", () => setAgentMode(!state.agentActive));
+
+  dom.codePermAskBtn.addEventListener("click", () => setCodePermissionMode("ask"));
+  dom.codePermAutoBtn.addEventListener("click", () => setCodePermissionMode("auto"));
+  dom.codeSmallModelBtn.addEventListener("click", () => {
+    state.codeSmallModel = !state.codeSmallModel;
+    dom.codeSmallModelBtn.setAttribute("aria-pressed", String(state.codeSmallModel));
+    dom.codeSmallModelBtn.classList.toggle("is-active", state.codeSmallModel);
+  });
+  dom.codeSelectFolderBtn.addEventListener("click", selectCodeFolder);
+  dom.codeFolderSubmitBtn.addEventListener("click", () => openCodeWorkspace(dom.codeFolderInput.value));
+  dom.codeFolderCancelBtn.addEventListener("click", () => {
+    dom.codeFolderBar.hidden = true;
+  });
+  dom.codeFolderInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      openCodeWorkspace(dom.codeFolderInput.value);
+    }
+  });
+  dom.codeTreeRefreshBtn.addEventListener("click", refreshCodeTree);
+  dom.codePreviewCloseBtn.addEventListener("click", () => {
+    dom.codeFilePreview.hidden = true;
+    state.codeActiveFile = null;
+    renderCodeTree();
+  });
 
   dom.newChatBtn.addEventListener("click", createNewChat);
   dom.dismissErrorBtn.addEventListener("click", hideError);

@@ -52,9 +52,10 @@
     <div class="tab-view chat-layout" id="chatTabView">
       <aside class="chat-sidebar" id="chatSidebar" aria-label="Conversations">
         <div class="sidebar-top-controls">
-          <div class="segmented-switch full-width" role="tablist" aria-label="Chat mode">
+          <div class="segmented-switch full-width three-col" role="tablist" aria-label="Chat mode">
             <button class="seg-btn is-active" id="sidebarChatModeBtn" type="button" data-sidebar-mode="normal">Chat</button>
             <button class="seg-btn" id="sidebarAgentModeBtn" type="button" data-sidebar-mode="agent">Agent</button>
+            <button class="seg-btn" id="sidebarCodeModeBtn" type="button" data-sidebar-mode="code">Code</button>
           </div>
           <input
             class="sidebar-search-input"
@@ -79,6 +80,29 @@
       </aside>
 
       <div class="chat-main">
+        <section class="code-topbar" id="codeTopBar" aria-label="Coding agent controls" hidden>
+          <div class="code-topbar-row">
+            <div class="code-topbar-left">
+              <span class="dot dot-muted" id="codeStatusDot"></span>
+              <strong class="code-status-title">Coding Agent</strong>
+              <span class="mono muted-note code-workspace-label" id="codeWorkspaceLabel">No folder selected</span>
+            </div>
+            <div class="code-topbar-right">
+              <div class="segmented-switch" role="group" aria-label="Edit permission mode">
+                <button class="seg-btn is-active" id="codePermAskBtn" type="button" data-code-perm="ask">Ask</button>
+                <button class="seg-btn" id="codePermAutoBtn" type="button" data-code-perm="auto">Auto</button>
+              </div>
+              <button class="tool-btn" id="codeSmallModelBtn" type="button" aria-pressed="false" title="Trim workspace context for 1.7B-3B models">Small-Model</button>
+              <button class="ghost-btn" id="codeSelectFolderBtn" type="button">Select folder...</button>
+            </div>
+          </div>
+          <div class="code-folder-bar" id="codeFolderBar" hidden>
+            <input class="flex-input mono" id="codeFolderInput" type="text" placeholder="Enter local project folder path (e.g. D:\Projects\my-app)" aria-label="Workspace folder path">
+            <button class="primary-btn" id="codeFolderSubmitBtn" type="button">Open</button>
+            <button class="ghost-btn" id="codeFolderCancelBtn" type="button">Cancel</button>
+          </div>
+        </section>
+
         <section class="setup-banner" id="setupBanner" aria-label="Local model setup" hidden>
           <div class="setup-banner-main">
             <div class="setup-banner-copy">
@@ -221,6 +245,24 @@
           </div>
         </footer>
       </div>
+
+      <aside class="code-tree-drawer" id="codeTreeDrawer" aria-label="Workspace file tree" hidden>
+        <div class="code-tree-header">
+          <span class="code-tree-title">Files</span>
+          <button class="micro-btn" id="codeTreeRefreshBtn" type="button" title="Refresh file tree">Refresh</button>
+        </div>
+        <div class="code-tree-list" id="codeTreeList" role="tree"></div>
+        <div class="code-file-preview" id="codeFilePreview" hidden>
+          <div class="code-preview-header">
+            <span class="mono code-preview-path" id="codePreviewPath"></span>
+            <div class="code-preview-actions">
+              <span class="mono muted-note" id="codePreviewMeta"></span>
+              <button class="micro-btn" id="codePreviewCloseBtn" type="button">Close</button>
+            </div>
+          </div>
+          <pre class="code-preview-body"><code id="codePreviewBody"></code></pre>
+        </div>
+      </aside>
     </div>
 
     <section class="tab-view voice-view" id="voiceTabView" aria-label="Voice workspace" hidden>
