@@ -21,6 +21,13 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: python -m pip install -r requirements-dev.txt
+      - name: Install package in editable mode
+        run: python -m pip install --no-deps -e .
+      - name: Verify CLI import outside repo root
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -c "import helxai.cli"
+          helxai --help
       - name: Run tests
         run: python -m pytest -q
 
@@ -33,3 +40,9 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install ruff
       - run: ruff check helxai tests scripts
+      - name: Security static checks
+        run: |
+          if grep -rnE "shell\s*=\s*True|Access-Control-Allow-Origin.*\*|0\.0\.0\.0" helxai/; then
+            echo "Forbidden security pattern found in helxai/"
+            exit 1
+          fi

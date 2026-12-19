@@ -2,10 +2,12 @@ import json
 import os
 import statistics
 import subprocess
+import sys
 import time
 
 import requests
 
+from helxai.config import PROJECT_DIR
 from helxai.evaluator.improver import SystemImprover
 from helxai.evaluator.judge import StrictJudge
 from helxai.evaluator.question_generator import QuestionGenerator
@@ -30,8 +32,14 @@ class EvaluationLoop:
             print("[OK] Helx server already running")
         except requests.RequestException:
             print("[INFO] Starting Helx server...")
-            cmd = "python app/helx_server.py"
-            self.server_process = subprocess.Popen(cmd, shell=True, cwd='..', stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            cmd = [sys.executable, "-m", "helxai.cli", "--no-browser"]
+            self.server_process = subprocess.Popen(
+                cmd,
+                shell=False,
+                cwd=str(PROJECT_DIR),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
             time.sleep(3)
             print("[OK] Server started")
 

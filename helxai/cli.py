@@ -6,7 +6,7 @@ import sys
 import threading
 import time
 
-from helxai.server.app import open_browser, run_server
+from helxai.server.app import open_browser, resolve_bind_host, run_server
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -22,6 +22,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Port to bind the HTTP server on (default: 8080).",
     )
     parser.add_argument(
+        "--host",
+        default=None,
+        help="Host address to bind on (default: HELX_HOST env var or 127.0.0.1).",
+    )
+    parser.add_argument(
         "--no-browser",
         action="store_true",
         help="Start the server without opening a browser window.",
@@ -32,8 +37,13 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO)
+    bind_host = resolve_bind_host(args.host)
 
-    server_thread = threading.Thread(target=run_server, args=(args.port,), daemon=True)
+    server_thread = threading.Thread(
+        target=run_server,
+        args=(args.port, bind_host),
+        daemon=True,
+    )
     server_thread.start()
 
     if not args.no_browser:

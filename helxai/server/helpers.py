@@ -1,14 +1,35 @@
 import json
 import logging
+from pathlib import Path
+from urllib.parse import urlparse
 
 
 class ServerHelpersMixin:
     """HTTP response, SSE streaming, payload parsing, and status formatting helpers."""
 
+    def _is_allowed_origin(self, origin):
+        if not origin or not isinstance(origin, str):
+            return False
+        parsed = urlparse(origin.strip())
+        if parsed.scheme not in {"http", "https"}:
+            return False
+        if parsed.hostname not in {"localhost", "127.0.0.1"}:
+            return False
+        if parsed.path or parsed.params or parsed.query or parsed.fragment:
+            return False
+        if parsed.username or parsed.password:
+            return False
+        return True
+
     def _apply_cors_headers(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        origin = ""
+        if getattr(self, "headers", None) is not None:
+            origin = self.headers.get("Origin", "") or ""
+        if self._is_allowed_origin(origin):
+            self.send_header("Access-Control-Allow-Origin", origin.strip())
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
 
     def _is_client_disconnect(self, error):
         if isinstance(error, (BrokenPipeError, ConnectionAbortedError, ConnectionResetError)):
@@ -29,8 +50,17 @@ class ServerHelpersMixin:
             raise
 
     def _serve_static_file(self, file_path, content_type):
+        ui_root = Path(self.UI_FILE).resolve().parent
         try:
-            payload = file_path.read_bytes()
+            resolved = Path(file_path).resolve()
+        except OSError:
+            self._send_json({"error": "Asset not found"}, status=404)
+            return
+        if not resolved.is_relative_to(ui_root):
+            self._send_json({"error": "Forbidden"}, status=403)
+            return
+        try:
+            payload = resolved.read_bytes()
         except OSError:
             self._send_json({"error": "Asset not found"}, status=404)
             return

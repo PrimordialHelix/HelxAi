@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Consolidated all Python modules under the `helxai/` package with a single `helxai.cli` entrypoint (`helxai` / `python -m helxai.cli`) and flattened frontend assets into `ui/` (`index.html`, `styles.css`, `app.js`)
+- Redesigned the web frontend into a dark-mode local studio interface with collapsible sidebar, conversation search/inline rename/delete, top provider and token status bar, safe DOM markdown and code rendering with copy buttons, SSE streaming with `AbortController` stop control, mode selector (Normal / Planner / Online), and right-side inspector drawer
+- Hardened local server security: default `127.0.0.1` loopback bind with `--host` / `HELX_HOST` opt-in override, strict localhost-only CORS headers, path traversal checks on static assets, clean JSON 400/404 handling across all routes, and `shell=False` list-arg subprocess launch in `helxai/evaluator/core.py`
+- Expanded offline pytest coverage and CI workflow with editable-install verification and static security checks
+
 ## 0.1.0
 
 - Local-first web server and browser UI (`ui/reconstructed/`) with SSE streaming chat, conversation management, private chat isolation, web search toggle, and voice endpoints

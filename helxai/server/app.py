@@ -3,6 +3,7 @@
 
 import json
 import logging
+import os
 import sys
 import threading
 import time
@@ -294,14 +295,24 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
         }
 
 
-def run_server(port=8080):
-    print(f"Starting Helx AI Server on port {port}")
+DEFAULT_HOST = "127.0.0.1"
+
+
+def resolve_bind_host(host=None):
+    candidate = host if host is not None else os.getenv("HELX_HOST", "")
+    candidate = str(candidate or "").strip()
+    return candidate or DEFAULT_HOST
+
+
+def run_server(port=8080, host=None):
+    bind_host = resolve_bind_host(host)
+    print(f"Starting Helx AI Server on {bind_host}:{port}")
     print(f"Serving UI from: {UI_FILE}")
 
-    server_address = ("0.0.0.0", port)
+    server_address = (bind_host, port)
     httpd = ThreadingHTTPServer(server_address, HelxHTTPRequestHandler)
 
-    print(f"Server running at: http://localhost:{port}")
+    print(f"Server running at: http://{bind_host}:{port}")
     print("Press Ctrl+C to stop the server")
 
     try:
@@ -327,7 +338,8 @@ def main():
         except ValueError:
             print("Invalid port number, using default: 8080")
 
-    server_thread = threading.Thread(target=run_server, args=(port,), daemon=True)
+    bind_host = resolve_bind_host()
+    server_thread = threading.Thread(target=run_server, args=(port, bind_host), daemon=True)
     server_thread.start()
 
     open_browser(port)
