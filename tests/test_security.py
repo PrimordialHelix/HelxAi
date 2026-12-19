@@ -92,6 +92,7 @@ def test_default_bind_host_is_loopback_with_explicit_overrides(monkeypatch):
 
     class _FakeServer:
         def __init__(self, address, handler):
+            self.server_address = address
             captured["address"] = address
 
         def serve_forever(self):
@@ -100,8 +101,11 @@ def test_default_bind_host_is_loopback_with_explicit_overrides(monkeypatch):
         def shutdown(self):
             return
 
+        def server_close(self):
+            return
+
     monkeypatch.delenv("HELX_HOST", raising=False)
-    monkeypatch.setattr(server_app, "ThreadingHTTPServer", _FakeServer)
+    monkeypatch.setattr(server_app, "HelxHTTPServer", _FakeServer)
     run_server(port=8123)
     assert captured["address"] == ("127.0.0.1", 8123)
 
