@@ -40,10 +40,29 @@
     searchQuery: "",
     remoteSearchResults: null,
     settingsTab: "general",
+    inspectorOpen: false,
+    providersList: [],
+    lastStatus: null,
+    refreshing: false,
   };
 
   const dom = {
     toggleSidebarBtn: document.getElementById("toggleSidebarBtn"),
+    refreshAppBtn: document.getElementById("refreshAppBtn"),
+    toggleInspectorBtn: document.getElementById("toggleInspectorBtn"),
+    closeInspectorBtn: document.getElementById("closeInspectorBtn"),
+    inspectorDrawer: document.getElementById("inspectorDrawer"),
+    inspActiveModel: document.getElementById("inspActiveModel"),
+    inspProviderDot: document.getElementById("inspProviderDot"),
+    inspProviderState: document.getElementById("inspProviderState"),
+    inspProviderList: document.getElementById("inspProviderList"),
+    inspLastRoute: document.getElementById("inspLastRoute"),
+    inspLastLatency: document.getElementById("inspLastLatency"),
+    inspLastTokens: document.getElementById("inspLastTokens"),
+    inspMemoryMode: document.getElementById("inspMemoryMode"),
+    inspMemoryPersistence: document.getElementById("inspMemoryPersistence"),
+    inspMemoryProfile: document.getElementById("inspMemoryProfile"),
+    apiKeysStatusNote: document.getElementById("apiKeysStatusNote"),
     topTabs: Array.from(document.querySelectorAll(".top-tab")),
     themeToggleBtn: document.getElementById("themeToggleBtn"),
     themeIconText: document.getElementById("themeIconText"),
@@ -1092,10 +1111,88 @@
     });
   }
 
+  function setInspectorOpen(open, persist) {
+    state.inspectorOpen = Boolean(open);
+    if (dom.inspectorDrawer) {
+      dom.inspectorDrawer.classList.toggle("is-collapsed", !state.inspectorOpen);
+      dom.inspectorDrawer.setAttribute("aria-hidden", String(!state.inspectorOpen));
+    }
+    if (dom.toggleInspectorBtn) {
+      dom.toggleInspectorBtn.classList.toggle("is-active", state.inspectorOpen);
+      dom.toggleInspectorBtn.setAttribute("aria-expanded", String(state.inspectorOpen));
+    }
+    if (persist) {
+      try {
+        window.localStorage.setItem("helxai_inspector_open", state.inspectorOpen ? "1" : "0");
+      } catch (_err) {
+        // Ignore storage errors.
+      }
+    }
+  }
+
+  function renderInspector(status) {
+    if (!dom.inspectorDrawer) {
+      return;
+    }
+    const info = status || state.lastStatus || {};
+    const activeModel = (state.modelsData && state.modelsData.active_model) || info.model || "HELX-ready";
+    dom.inspActiveModel.textContent = String(activeModel);
+    const isOnline = Boolean(info && info.status !== "offline");
+    dom.inspProviderDot.className = state.streaming
+      ? "dot dot-ok dot-streaming"
+      : isOnline
+        ? "dot dot-ok"
+        : "dot dot-err";
+    dom.inspProviderState.textContent = state.streaming ? "Streaming" : isOnline ? "Ready" : "Offline";
+
+    clearChildren(dom.inspProviderList);
+    const providers = Array.isArray(info.available_providers) ? info.available_providers : [];
+    if (providers.length === 0) {
+      const note = document.createElement("span");
+      note.className = "muted-note";
+      note.textContent = "Local runtime active";
+      dom.inspProviderList.appendChild(note);
+    } else {
+      providers.slice(0, 6).forEach((entry) => {
+        const name = Array.isArray(entry) ? entry[0] : (entry && entry.name) || String(entry);
+        const ok = Array.isArray(entry) ? Boolean(entry[1]) : Boolean(entry && entry.available);
+        const row = document.createElement("div");
+        row.className = "kv-row";
+        const left = document.createElement("span");
+        left.className = "inspector-status-inline";
+        const dot = document.createElement("span");
+        dot.className = ok ? "dot dot-ok" : "dot dot-muted";
+        const lbl = document.createElement("span");
+        lbl.className = "kv-key";
+        lbl.textContent = String(name);
+        left.appendChild(dot);
+        left.appendChild(lbl);
+        const right = document.createElement("span");
+        right.className = "mono muted-note";
+        right.textContent = ok ? "ready" : "offline";
+        row.appendChild(left);
+        row.appendChild(right);
+        dom.inspProviderList.appendChild(row);
+      });
+    }
+
+    const trace = info.last_trace || {};
+    dom.inspLastRoute.textContent = String(trace.route || info.last_route || "master_orchestrator");
+    const latency = trace.latency_ms !== undefined ? trace.latency_ms : info.latency_ms || 0;
+    dom.inspLastLatency.textContent = Math.round(Number(latency || 0)) + " ms";
+    dom.inspLastTokens.textContent = String(state.totalTokens || 0);
+
+    dom.inspMemoryMode.textContent = state.privateMode ? "Private" : (state.mode || "normal").toUpperCase();
+    dom.inspMemoryPersistence.textContent = state.privateMode ? "Ephemeral" : "Saved";
+    const profile = info.profile || {};
+    dom.inspMemoryProfile.textContent = String(profile.user_name || "User");
+  }
+
   async function refreshStatus() {
     try {
       const status = await apiJson("/api/status");
-      dom.composerModelDot.className = "dot dot-ok";
+      state.lastStatus = status;
+      dom.composerModelDot.className = state.streaming ? "dot dot-ok dot-streaming" : "dot dot-ok";
       const label = status.model || "HELX-ready";
       if (!state.modelsData || !state.modelsData.active_model) {
         dom.composerModelText.textContent = label;
@@ -1103,10 +1200,12 @@
       }
       state.totalTokens = Number(status.tokens || 0);
       updateContextAndSamplingLabels();
+      renderInspector(status);
     } catch (_err) {
       dom.composerModelDot.className = "dot dot-err";
       dom.composerModelText.textContent = "Offline";
       dom.emptyModelName.textContent = "Offline";
+      renderInspector({ status: "offline", model: "Offline" });
     }
   }
 
@@ -1211,6 +1310,216 @@
     dom.setVoiceEnabled.checked = state.voiceEnabled;
   }
 
+  function renderCloudApiKeys(providers) {
+    if (!dom.settingsApiKeysList) {
+      return;
+    }
+    clearChildren(dom.settingsApiKeysList);
+    const hosted = (providers || []).filter((item) => item && item.kind === "hosted");
+    if (hosted.length === 0) {
+      const empty = document.createElement("span");
+      empty.className = "muted-note";
+      empty.textContent = "No hosted providers available.";
+      dom.settingsApiKeysList.appendChild(empty);
+      return;
+    }
+
+    hosted.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "provider-key-row";
+      row.dataset.provider = item.provider;
+
+      const head = document.createElement("div");
+      head.className = "provider-key-head";
+
+      const titleWrap = document.createElement("div");
+      titleWrap.className = "provider-key-title";
+      const nameEl = document.createElement("span");
+      nameEl.textContent = item.name || item.provider;
+      const modelEl = document.createElement("span");
+      modelEl.className = "mono muted-note";
+      modelEl.textContent = item.model || "";
+      titleWrap.appendChild(nameEl);
+      if (item.model) {
+        titleWrap.appendChild(modelEl);
+      }
+
+      const badge = document.createElement("span");
+      badge.className = item.configured ? "meta-pill provider-badge-ok" : "meta-pill";
+      badge.textContent = item.configured
+        ? "Configured" + (item.masked ? " · " + item.masked : "")
+        : "Not set";
+
+      head.appendChild(titleWrap);
+      head.appendChild(badge);
+      row.appendChild(head);
+
+      const controls = document.createElement("div");
+      controls.className = "provider-key-controls";
+
+      const keyInput = document.createElement("input");
+      keyInput.type = "password";
+      keyInput.className = "provider-key-input";
+      keyInput.placeholder = item.configured ? "Replace saved API key..." : "Enter API key...";
+      keyInput.autocomplete = "off";
+      keyInput.setAttribute("aria-label", (item.name || item.provider) + " API key");
+      controls.appendChild(keyInput);
+
+      let baseUrlInput = null;
+      let modelInput = null;
+      let accountIdInput = null;
+
+      if (item.provider === "opencode") {
+        const extra = document.createElement("div");
+        extra.className = "provider-key-extra";
+
+        baseUrlInput = document.createElement("input");
+        baseUrlInput.type = "text";
+        baseUrlInput.placeholder = item.base_url || "Custom OpenAI-compatible Base URL";
+        baseUrlInput.value = item.base_url || "";
+        baseUrlInput.setAttribute("aria-label", "Custom Base URL");
+
+        modelInput = document.createElement("input");
+        modelInput.type = "text";
+        modelInput.placeholder = item.model || "Custom Model ID";
+        modelInput.value = item.model || "";
+        modelInput.setAttribute("aria-label", "Custom Model ID");
+
+        extra.appendChild(baseUrlInput);
+        extra.appendChild(modelInput);
+        row.appendChild(extra);
+      } else if (item.requires_account_id) {
+        accountIdInput = document.createElement("input");
+        accountIdInput.type = "text";
+        accountIdInput.placeholder = item.account_id_configured
+          ? "Cloudflare Account ID (configured)"
+          : "Cloudflare Account ID";
+        accountIdInput.setAttribute("aria-label", "Cloudflare Account ID");
+        row.appendChild(accountIdInput);
+      }
+
+      const rowNote = document.createElement("span");
+      rowNote.className = "mono provider-row-note";
+
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = "primary-btn";
+      saveBtn.textContent = "Save";
+      saveBtn.addEventListener("click", async () => {
+        const apiKey = keyInput.value.trim();
+        if (!apiKey) {
+          rowNote.textContent = "Enter an API key first.";
+          return;
+        }
+        saveBtn.disabled = true;
+        rowNote.textContent = "Saving...";
+        try {
+          const body = { provider: item.provider, api_key: apiKey };
+          if (baseUrlInput && baseUrlInput.value.trim()) {
+            body.base_url = baseUrlInput.value.trim();
+          }
+          if (modelInput && modelInput.value.trim()) {
+            body.model = modelInput.value.trim();
+          }
+          if (accountIdInput && accountIdInput.value.trim()) {
+            body.account_id = accountIdInput.value.trim();
+          }
+          await apiJson("/api/settings/api-keys", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          keyInput.value = "";
+          if (dom.apiKeysStatusNote) {
+            dom.apiKeysStatusNote.textContent = "Saved " + (item.name || item.provider);
+          }
+          await Promise.allSettled([refreshProviders(), refreshModels()]);
+        } catch (err) {
+          rowNote.textContent = "Save failed: " + err.message;
+        } finally {
+          saveBtn.disabled = false;
+        }
+      });
+
+      const testBtn = document.createElement("button");
+      testBtn.type = "button";
+      testBtn.className = "ghost-btn";
+      testBtn.textContent = "Test";
+      testBtn.addEventListener("click", async () => {
+        testBtn.disabled = true;
+        rowNote.textContent = "Checking...";
+        try {
+          const [health, provResp] = await Promise.all([
+            apiJson("/api/health"),
+            apiJson("/api/providers"),
+          ]);
+          const found = (provResp.providers || []).find((p) => p.provider === item.provider);
+          if (found && found.configured) {
+            rowNote.textContent =
+              "Ready (" + (health.status || "ok") + ") · " + (found.model || "default");
+          } else {
+            rowNote.textContent = "Not configured yet.";
+          }
+        } catch (err) {
+          rowNote.textContent = "Test failed: " + err.message;
+        } finally {
+          testBtn.disabled = false;
+        }
+      });
+
+      const clearBtn = document.createElement("button");
+      clearBtn.type = "button";
+      clearBtn.className = "ghost-btn";
+      clearBtn.textContent = "Clear";
+      clearBtn.disabled = !item.configured;
+      clearBtn.addEventListener("click", async () => {
+        clearBtn.disabled = true;
+        rowNote.textContent = "Clearing...";
+        try {
+          await apiJson("/api/settings/api-keys/" + encodeURIComponent(item.provider), {
+            method: "DELETE",
+          });
+          if (dom.apiKeysStatusNote) {
+            dom.apiKeysStatusNote.textContent = "Cleared " + (item.name || item.provider);
+          }
+          await Promise.allSettled([refreshProviders(), refreshModels()]);
+        } catch (err) {
+          rowNote.textContent = "Clear failed: " + err.message;
+        } finally {
+          clearBtn.disabled = false;
+        }
+      });
+
+      controls.appendChild(saveBtn);
+      controls.appendChild(testBtn);
+      controls.appendChild(clearBtn);
+      row.appendChild(controls);
+      row.appendChild(rowNote);
+      dom.settingsApiKeysList.appendChild(row);
+    });
+  }
+
+  async function refreshProviders() {
+    try {
+      const payload = await apiJson("/api/providers");
+      state.providersList = Array.isArray(payload.providers) ? payload.providers : [];
+      renderCloudApiKeys(state.providersList);
+    } catch (_err) {
+      if (state.settingsData && state.settingsData.api_keys) {
+        const fallback = Object.keys(state.settingsData.api_keys).map((key) => ({
+          provider: key,
+          name: key.toUpperCase(),
+          kind: "hosted",
+          configured: Boolean(state.settingsData.api_keys[key].configured),
+          masked: state.settingsData.api_keys[key].masked || "",
+          model: state.settingsData.api_keys[key].model || "",
+          base_url: state.settingsData.api_keys[key].base_url || "",
+        }));
+        renderCloudApiKeys(fallback);
+      }
+    }
+  }
+
   async function refreshSettings() {
     try {
       const payload = await apiJson("/api/settings");
@@ -1220,22 +1529,7 @@
       if (state.modelsData && state.modelsData.models_dir) {
         dom.settingsModelsDirReadout.textContent = "Models folder: " + state.modelsData.models_dir;
       }
-
-      clearChildren(dom.settingsApiKeysList);
-      const keys = payload.api_keys || {};
-      Object.keys(keys).forEach((provider) => {
-        const row = document.createElement("div");
-        row.className = "kv-row";
-        const name = document.createElement("span");
-        name.className = "kv-key";
-        name.textContent = provider.toUpperCase() + " API key";
-        const badge = document.createElement("span");
-        badge.className = "meta-pill";
-        badge.textContent = keys[provider] && keys[provider].configured ? "configured" : "not set";
-        row.appendChild(name);
-        row.appendChild(badge);
-        dom.settingsApiKeysList.appendChild(row);
-      });
+      await refreshProviders();
     } catch (err) {
       dom.settingsStatusNote.textContent = "Load failed: " + err.message;
     }
@@ -2781,13 +3075,80 @@
     }
   });
 
+  async function refreshAllState() {
+    if (state.refreshing) {
+      return;
+    }
+    state.refreshing = true;
+    if (dom.refreshAppBtn) {
+      dom.refreshAppBtn.classList.add("is-spinning");
+    }
+    const startedAt = Date.now();
+    try {
+      await Promise.allSettled([
+        refreshStatus(),
+        refreshModels().then(() => populateCompareTargets()),
+        loadConversations(),
+        refreshHardware(),
+        refreshSettings(),
+      ]);
+    } finally {
+      const elapsed = Date.now() - startedAt;
+      const remaining = Math.max(0, 350 - elapsed);
+      window.setTimeout(() => {
+        if (dom.refreshAppBtn) {
+          dom.refreshAppBtn.classList.remove("is-spinning");
+        }
+        state.refreshing = false;
+      }, remaining);
+    }
+  }
+
+  if (dom.refreshAppBtn) {
+    dom.refreshAppBtn.addEventListener("click", () => {
+      refreshAllState();
+    });
+  }
+  if (dom.toggleInspectorBtn) {
+    dom.toggleInspectorBtn.addEventListener("click", () => {
+      setInspectorOpen(!state.inspectorOpen, true);
+    });
+  }
+  if (dom.closeInspectorBtn) {
+    dom.closeInspectorBtn.addEventListener("click", () => {
+      setInspectorOpen(false, true);
+    });
+  }
+
+  document.addEventListener("keydown", (event) => {
+    const key = (event.key || "").toLowerCase();
+    const mod = event.ctrlKey || event.metaKey;
+
+    if (event.key === "F5" || (mod && key === "r")) {
+      event.preventDefault();
+      if (event.shiftKey) {
+        window.location.reload();
+      } else {
+        refreshAllState();
+      }
+      return;
+    }
+
+    if (mod && key === "i") {
+      event.preventDefault();
+      setInspectorOpen(!state.inspectorOpen, true);
+    }
+  });
+
   try {
     const savedTheme = window.localStorage.getItem("helxai_theme");
     if (savedTheme === "light" || savedTheme === "dark") {
       applyTheme(savedTheme);
     }
+    const savedInspector = window.localStorage.getItem("helxai_inspector_open");
+    setInspectorOpen(savedInspector === "1", false);
   } catch (_err) {
-    // Default to dark theme.
+    setInspectorOpen(false, false);
   }
 
   refreshStatus();

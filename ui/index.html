@@ -33,6 +33,13 @@
       </nav>
 
       <div class="topbar-right">
+        <button class="icon-btn" id="refreshAppBtn" type="button" title="Refresh state (F5 · Shift+F5 reload)" aria-label="Refresh state">
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/>
+            <path d="M13.5 2.8v2.7h-2.7"/>
+          </svg>
+        </button>
+
         <button class="icon-btn" id="themeToggleBtn" type="button" title="Switch light or dark theme" aria-label="Switch theme">
           <span id="themeIconText" class="mono">D</span>
         </button>
@@ -49,6 +56,13 @@
             </div>
           </div>
         </div>
+
+        <button class="icon-btn" id="toggleInspectorBtn" type="button" title="Toggle Inspector (Ctrl+I)" aria-label="Toggle Inspector" aria-expanded="false">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2" y="2.5" width="12" height="11" rx="1.5"/>
+            <path d="M10 2.5v11"/>
+          </svg>
+        </button>
       </div>
     </header>
 
@@ -264,6 +278,63 @@
             </div>
           </div>
           <pre class="code-preview-body"><code id="codePreviewBody"></code></pre>
+        </div>
+      </aside>
+
+      <aside class="inspector-drawer is-collapsed" id="inspectorDrawer" aria-label="Inspector" aria-hidden="true">
+        <div class="inspector-inner">
+          <div class="inspector-header">
+            <span class="inspector-title">Inspector</span>
+            <button class="micro-btn" id="closeInspectorBtn" type="button" title="Close Inspector (Ctrl+I)">Close</button>
+          </div>
+
+          <div class="inspector-section">
+            <div class="inspector-section-title">Model &amp; Providers</div>
+            <div class="kv-row">
+              <span class="kv-key">Active</span>
+              <span class="mono" id="inspActiveModel">HELX-ready</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">Status</span>
+              <span class="inspector-status-inline">
+                <span class="dot dot-ok" id="inspProviderDot"></span>
+                <span class="mono" id="inspProviderState">Ready</span>
+              </span>
+            </div>
+            <div class="inspector-provider-list" id="inspProviderList"></div>
+          </div>
+
+          <div class="inspector-section">
+            <div class="inspector-section-title">Last Route</div>
+            <div class="kv-row">
+              <span class="kv-key">Route</span>
+              <span class="mono" id="inspLastRoute">-</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">Latency</span>
+              <span class="mono" id="inspLastLatency">0 ms</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">Tokens</span>
+              <span class="mono" id="inspLastTokens">0</span>
+            </div>
+          </div>
+
+          <div class="inspector-section">
+            <div class="inspector-section-title">Session Memory</div>
+            <div class="kv-row">
+              <span class="kv-key">Mode</span>
+              <span class="mono" id="inspMemoryMode">Standard</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">Storage</span>
+              <span class="mono" id="inspMemoryPersistence">Saved</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">Profile</span>
+              <span class="mono" id="inspMemoryProfile">User</span>
+            </div>
+          </div>
         </div>
       </aside>
     </div>
@@ -549,9 +620,12 @@
         <div class="settings-content">
           <div class="settings-panel" data-settings-panel="general">
             <div class="settings-card">
-              <h2 class="settings-card-title">Cloud API Keys</h2>
+              <div class="subview-header-inline">
+                <h2 class="settings-card-title">Cloud API Keys &amp; AI Backends</h2>
+                <span class="mono muted-note" id="apiKeysStatusNote"></span>
+              </div>
               <div class="api-keys-list" id="settingsApiKeysList"></div>
-              <span class="muted-note">Set keys in your local .env file; raw secrets are never returned to the UI.</span>
+              <span class="muted-note">Keys are saved locally in your per-user secrets.json (never in Git) and only masked previews are returned to the UI.</span>
             </div>
 
             <div class="settings-card">

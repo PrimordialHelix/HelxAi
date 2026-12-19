@@ -398,16 +398,25 @@ def test_ui_assets_have_zero_innerhtml_sinks_and_valid_api_routes(route_server):
             assert sink not in content, f"Forbidden DOM sink {sink} found in ui/{filename}"
 
     index_html = (ui_root / "index.html").read_text(encoding="utf-8")
-    assert 'class="inspector"' not in index_html
-    assert "Provider health" not in index_html
-    assert "Last agent route" not in index_html
+    assert 'id="inspectorDrawer"' in index_html
+    assert 'class="inspector-drawer is-collapsed"' in index_html
+    assert 'id="toggleInspectorBtn"' in index_html
+    assert 'id="refreshAppBtn"' in index_html
+
+    styles_css = (ui_root / "styles.css").read_text(encoding="utf-8")
+    assert "@media (prefers-reduced-motion: reduce)" in styles_css
+    assert "220ms cubic-bezier(0.2, 0.8, 0.2, 1)" in styles_css
 
     app_js = (ui_root / "app.js").read_text(encoding="utf-8")
+    assert 'event.key === "F5"' in app_js
+    assert 'helxai_inspector_open' in app_js
     expected_routes = [
         "/api/health",
         "/api/status",
         "/api/hardware",
         "/api/settings",
+        "/api/settings/api-keys",
+        "/api/providers",
         "/api/models",
         "/api/models/search",
         "/api/models/download",

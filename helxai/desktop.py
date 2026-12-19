@@ -112,7 +112,7 @@ def launch_desktop(
     if webview is None and not browser_fallback:
         message = (
             "pywebview is not installed. Install desktop dependencies with:\n"
-            "  python -m pip install -r requirements-desktop.txt\n"
+            "  uv sync --group desktop\n"
             "Or pass --browser to launch in your default web browser."
         )
         print(message)
@@ -142,13 +142,17 @@ def launch_desktop(
         return 0
 
     try:
-        webview.create_window(
+        # Keep the background HTTP server alive across F5 / Ctrl+R reloads;
+        # stop_background_server runs only after the native window actually closes.
+        window = webview.create_window(
             WINDOW_TITLE,
             url,
             width=WINDOW_WIDTH,
             height=WINDOW_HEIGHT,
             min_size=WINDOW_MIN_SIZE,
         )
+        if window is not None and hasattr(window, "events") and hasattr(window.events, "loaded"):
+            window.events.loaded += lambda: logging.debug("HelxAI Studio view loaded: %s", url)
         webview.start()
     except Exception as exc:
         _log_frozen_error("Unhandled desktop window error", exc)
