@@ -357,9 +357,9 @@ class ContextBuilderMixin:
         if emotion in {"sad", "lonely"}:
             return "That feeling can sit heavy. From what I remember, this might tie to recent stress. Want to unpack one part?"
         if "exam" in lower_input and "end" in lower_input:
-            return "Exams done—big step. Now what feels heavy next?"
+            return "Exams done, big step. Now what feels heavy next?"
         if "weather" in lower_input or "wether" in lower_input:
-            return "No live weather access now, but Delhi's usually warm—check an app. How's that connecting to your day?"
+            return "No live weather access now, but Delhi is usually warm; check an app. How is that connecting to your day?"
 
         if recent_context:
             last_user = recent_context[-1].get("content", "")[:40]

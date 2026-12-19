@@ -17,16 +17,24 @@ if (Test-Path $VenvPython) {
 }
 
 if ($UseUv) {
-    & uv run --group desktop python -c "import PyInstaller" 
-    if ($LASTEXITCODE -ne 0) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & uv run --no-sync --group desktop python -c "import PyInstaller"
+    $uvProbeExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($uvProbeExit -ne 0) {
         $UseUv = $false
     }
 }
 
 if (-not $UseUv) {
-    & $PythonExe -c "import PyInstaller" 
-    if ($LASTEXITCODE -ne 0) {
-        Write-Error "PyInstaller is not installed. Run: uv sync --group desktop (or $PythonExe -m pip install -r requirements-desktop.txt)"
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & $PythonExe -c "import PyInstaller"
+    $pyProbeExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($pyProbeExit -ne 0) {
+        Write-Error "PyInstaller is not installed. Run: uv sync --group desktop"
         exit 1
     }
 }
@@ -73,13 +81,17 @@ $PyInstallerArgs += $EntryScript
 
 Push-Location $RepoRoot
 try {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     if ($UseUv) {
-        & uv run --group desktop python @PyInstallerArgs
+        & uv run --no-sync --group desktop python @PyInstallerArgs
     } else {
         & $PythonExe @PyInstallerArgs
     }
-    if ($LASTEXITCODE -ne 0) {
-        exit $LASTEXITCODE
+    $buildExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($buildExit -ne 0) {
+        exit $buildExit
     }
 } finally {
     Pop-Location

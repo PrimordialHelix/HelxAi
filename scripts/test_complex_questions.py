@@ -86,13 +86,13 @@ class HelxAITester:
                 "id": 4,
                 "question": "Compare and contrast the philosophical concepts of free will vs determinism. Discuss how modern neuroscience findings might influence this debate. Present arguments for both sides and your analysis.",
                 "category": "philosophical_analysis",
-                "expected_length": "comprehensive"
+                "expected_length": "detailed"
             },
             {
                 "id": 5,
                 "question": "I want to start a sustainable business that helps reduce plastic waste. Outline a complete business plan including market analysis, target audience, revenue model, operational strategy, and potential challenges. Make it realistic and actionable.",
                 "category": "business_strategy",
-                "expected_length": "comprehensive"
+                "expected_length": "detailed"
             }
         ]
         
@@ -242,7 +242,7 @@ class HelxAITester:
     def generate_report(self, results: List[Dict[str, Any]]):
         """Write the test report."""
         print(f"\n{'='*80}")
-        print("COMPREHENSIVE TEST REPORT")
+        print("DETAILED TEST REPORT")
         print(f"{'='*80}")
         
         total_score = sum(result['score'] for result in results)
