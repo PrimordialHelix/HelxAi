@@ -150,7 +150,7 @@ def test_desktop_missing_pywebview_exits_cleanly(monkeypatch, capsys):
     captured = capsys.readouterr()
 
     assert exit_code == 1
-    assert "requirements-desktop.txt" in captured.out
+    assert "uv sync --group desktop" in captured.out
     assert started == []
 
 
