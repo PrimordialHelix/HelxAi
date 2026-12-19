@@ -16,3 +16,4 @@ ignore = ["E501", "E402", "I001"]
 [tool.pytest.ini_options]
 addopts = "-ra"
 testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"

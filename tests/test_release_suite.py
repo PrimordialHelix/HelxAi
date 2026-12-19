@@ -1,16 +1,15 @@
 import json
-import socket
-import subprocess
-import sys
-import time
+import threading
 import urllib.request
-from pathlib import Path
+from http.server import ThreadingHTTPServer
 
 import pytest
 
 from app.brain.knowledge_agent import KnowledgeAgent
-from app.brain.planner_agent import PlannerAgent
 from app.brain.model_router import ModelRouter
+from app.brain.planner_agent import PlannerAgent
+from app.helx_server import HelxHTTPRequestHandler
+from app.orchestrator.master_orchestrator import HelxMasterOrchestrator
 from memory.conversation_store import ConversationStore
 from memory.identity_memory import IdentityMemory
 
@@ -20,32 +19,77 @@ class _MockRouter:
         return "Mock provider response", "mock", 5
 
 
-def _wait_for_server(port: int, timeout: float = 15.0) -> None:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.5):
-                return
-        except OSError:
-            time.sleep(0.1)
-    raise RuntimeError("server did not start")
+class _StubUsageTracker:
+    def get_status(self):
+        return {"total": {}}
+
+    def get_usage_stats(self):
+        return {"total": {}}
 
 
-@pytest.fixture(scope="module")
-def api_server():
-    process = subprocess.Popen(
-        [sys.executable, "-B", "main.py", "8087"],
-        cwd=Path(__file__).resolve().parents[1],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
+class _StubLongTermMemory:
+    def get_memory(self):
+        return {}
+
+
+class _OfflineBrain:
+    def __init__(self):
+        self.last_provider = "local"
+        self.last_emotion = {"emotion": "neutral", "intensity": 1}
+        self.session_identity = "User"
+        self.session_mode = "normal"
+        self.preferred_response_style = "short"
+        self.long_term_memory = _StubLongTermMemory()
+        self._knowledge = KnowledgeAgent(_MockRouter(), lambda: "")
+
+    def respond(self, user_input, conversation_history=None, private_mode=False, force_web_search=False):
+        return self._knowledge._local_reasoning_fallback(user_input) or "Offline test reply."
+
+    def get_provider_status(self):
+        return {
+            "current_provider": "local",
+            "available_providers": [("local", True)],
+        }
+
+
+@pytest.fixture()
+def api_server(tmp_path):
+    store = ConversationStore(
+        tmp_path / "conversations.json",
+        private_path=tmp_path / "private_conversations.json",
     )
+    brain = _OfflineBrain()
+    orchestrator = HelxMasterOrchestrator(tmp_path)
+    usage_tracker = _StubUsageTracker()
+
+    class OfflineReleaseHandler(HelxHTTPRequestHandler):
+        conversation_store_instance = store
+        orchestrator_instance = orchestrator
+        response_cache = {}
+
+        def __init__(self, *args, **kwargs):
+            self.usage_tracker = usage_tracker
+            self.brain = brain
+            self.conversation_store = store
+            super(HelxHTTPRequestHandler, self).__init__(*args, **kwargs)
+
+        @classmethod
+        def _get_brain(cls, session_key="global"):
+            return brain
+
+        def log_message(self, format, *args):
+            return
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), OfflineReleaseHandler)
+    port = httpd.server_address[1]
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
     try:
-        _wait_for_server(8087)
-        yield "http://127.0.0.1:8087"
+        yield f"http://127.0.0.1:{port}"
     finally:
-        process.terminate()
-        process.wait(timeout=10)
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
 
 
 def test_memory_store_recall(tmp_path):
@@ -111,7 +155,7 @@ def test_model_router_failover(monkeypatch):
 
 
 def test_api_status_and_chat(api_server):
-    with urllib.request.urlopen(f"{api_server}/api/status", timeout=10) as response:
+    with urllib.request.urlopen(f"{api_server}/api/status", timeout=5) as response:
         status = json.loads(response.read().decode("utf-8"))
         assert status["status"] == "ok"
 
@@ -121,7 +165,7 @@ def test_api_status_and_chat(api_server):
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with urllib.request.urlopen(request, timeout=5) as response:
         chat = json.loads(response.read().decode("utf-8"))
         assert chat["status"] == "success"
-        assert chat["response"]
+        assert chat["response"] == "The answer is 4."

@@ -24,14 +24,32 @@ class _StubOrchestrator:
     last_trace = {"route": [], "avatar_state": {}}
 
 
+class _StubUsageTracker:
+    def get_status(self):
+        return {"total": {}}
+
+    def get_usage_stats(self):
+        return {"total": {}}
+
+
 def test_server(tmp_path):
-    store = ConversationStore(tmp_path / "conversations.json")
+    store = ConversationStore(
+        tmp_path / "conversations.json",
+        private_path=tmp_path / "private_conversations.json",
+    )
     stub_brain = _StubBrain()
     stub_orchestrator = _StubOrchestrator()
+    stub_usage = _StubUsageTracker()
 
     class LocalTestHandler(HelxHTTPRequestHandler):
         conversation_store_instance = store
         orchestrator_instance = stub_orchestrator
+
+        def __init__(self, *args, **kwargs):
+            self.usage_tracker = stub_usage
+            self.brain = stub_brain
+            self.conversation_store = store
+            super(HelxHTTPRequestHandler, self).__init__(*args, **kwargs)
 
         @classmethod
         def _get_brain(cls, session_key="global"):
