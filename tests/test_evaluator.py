@@ -3,6 +3,13 @@ from evaluator.improver import SystemImprover
 from evaluator.judge import StrictJudge
 from evaluator.question_generator import QuestionGenerator
 
+_PASSING_MATH_REPLY = (
+    "What is 15 percent of 240? First, convert 15 percent to the decimal 0.15. "
+    "Next, multiply 0.15 by 240 step-by-step: 10 percent of 240 is 24, and 5 percent of 240 is 12. "
+    "Then add 24 and 12 together to get 36. Therefore, 15 percent of 240 is 36. "
+    "Checking the calculation again confirms 0.15 * 240 equals 36 with no rounding error."
+)
+
 
 def test_strict_judge_classifies_and_scores_responses():
     judge = StrictJudge()
@@ -16,12 +23,7 @@ def test_strict_judge_classifies_and_scores_responses():
         "prompt": "What is 15 percent of 240?",
         "expected": "36",
     }
-    good = judge.evaluate_response(
-        question,
-        "First, 15 percent of 240 is 0.15 times 240. Therefore the answer is 36. "
-        "This step-by-step breakdown shows how 15 percent of 240 equals 36 cleanly.",
-        time_taken=1.2,
-    )
+    good = judge.evaluate_response(question, _PASSING_MATH_REPLY, time_taken=1.2)
     assert good["status"] == "CORRECT"
     assert good["has_fallback"] is False
     assert good["avg_score"] >= 4.0
@@ -43,9 +45,13 @@ def test_question_generator_returns_diverse_questions():
         assert item["prompt"]
         assert item["expected"]
         assert item["category"]
+        assert isinstance(item["tags"], list)
 
 
-def test_system_improver_records_failures_in_tmp_path(tmp_path):
+def test_system_improver_records_failures_in_tmp_path(monkeypatch, tmp_path):
+    called = []
+    monkeypatch.setattr("evaluator.improver_fixes.fix_provider_health", lambda: called.append(True))
+
     improver = SystemImprover()
     improver.log_file = str(tmp_path / "evaluator_improvements.json")
     improver.improvements = []
@@ -58,7 +64,8 @@ def test_system_improver_records_failures_in_tmp_path(tmp_path):
             }
         ]
     )
-    assert isinstance(summary, str)
+    assert called == [True]
+    assert "provider_health.json boosted" in summary
     assert (tmp_path / "evaluator_improvements.json").exists()
     assert isinstance(improver.get_recent_improvements(3), str)
 
@@ -84,14 +91,7 @@ def test_evaluation_loop_single_iteration_offline(monkeypatch, tmp_path):
             for index in range(count)
         ],
     )
-    monkeypatch.setattr(
-        loop,
-        "_query_helx",
-        lambda _msg: (
-            "First, 15 percent of 240 is 0.15 times 240. Therefore the answer is 36. "
-            "This step-by-step calculation confirms 36."
-        ),
-    )
+    monkeypatch.setattr(loop, "_query_helx", lambda _msg: _PASSING_MATH_REPLY)
 
     loop.run()
 

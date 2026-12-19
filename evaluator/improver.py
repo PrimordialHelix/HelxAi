@@ -42,11 +42,11 @@ class SystemImprover:
         # Code fixes
         fixes_applied = []
         if low_stability:
-            from improver_fixes import fix_provider_health
+            from .improver_fixes import fix_provider_health
             fix_provider_health()
             fixes_applied.append("provider_health.json boosted")
         if low_time:
-            from improver_fixes import fix_helx_timeouts
+            from .improver_fixes import fix_helx_timeouts
             fix_helx_timeouts()
             fixes_applied.append("helx_server.py timeout increased")
         

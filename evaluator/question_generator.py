@@ -159,12 +159,20 @@ class QuestionGenerator:
             q_hash = f"{cat}:{q_prompt}"
             if q_hash not in self.used_questions:
                 self.used_questions.add(q_hash)
+                template_tags = next(
+                    (
+                        item.get("tags", [])
+                        for item in self.question_templates
+                        if item.get("cat") == cat
+                    ),
+                    [],
+                )
                 questions.append({
                     "prompt": q_prompt,
                     "expected": q_answer,
                     "category": cat,
                     "id": len(questions) + 1,
-                    "tags": self.question_templates[cat]['tags'] if 'tags' in self.question_templates.get(cat, {}) else [],
+                    "tags": template_tags,
                     "timestamp": datetime.now().isoformat()
                 })
         return questions
