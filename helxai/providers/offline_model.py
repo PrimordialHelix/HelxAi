@@ -1,8 +1,55 @@
 import os
+import re
 from pathlib import Path
 from typing import List, Optional, Tuple
 
 import requests
+
+_THINK_BLOCK_RE = re.compile(r"<think>([\s\S]*?)</think>", re.IGNORECASE)
+_LAST_THINKING = ""
+
+LFM_DEFAULT_SAMPLING = {
+    "temperature": 0.1,
+    "top_k": 50,
+    "repeat_penalty": 1.1,
+}
+
+
+def extract_thinking(text: Optional[str]) -> Tuple[str, str]:
+    """Separate <think>...</think> reasoning blocks from visible reply text."""
+    raw = str(text or "")
+    if not raw:
+        return "", ""
+
+    thoughts = [match.group(1).strip() for match in _THINK_BLOCK_RE.finditer(raw) if match.group(1).strip()]
+    cleaned = _THINK_BLOCK_RE.sub("", raw)
+
+    open_tag_index = cleaned.lower().find("<think>")
+    if open_tag_index != -1:
+        trailing = cleaned[open_tag_index + len("<think>") :].strip()
+        if trailing:
+            thoughts.append(trailing)
+        cleaned = cleaned[:open_tag_index]
+
+    return cleaned.strip(), "\n\n".join(thoughts).strip()
+
+
+def get_last_thinking() -> str:
+    return _LAST_THINKING
+
+
+def clear_last_thinking() -> None:
+    global _LAST_THINKING
+    _LAST_THINKING = ""
+
+
+def _set_last_thinking(thinking: str) -> None:
+    global _LAST_THINKING
+    _LAST_THINKING = thinking
+
+
+def _local_openai_base_url() -> str:
+    return os.getenv("LOCAL_LLM_BASE_URL", "").strip().rstrip("/")
 
 
 def _normalize_model_name(model_name: Optional[str]) -> str:
@@ -13,7 +60,7 @@ def _base_url(raw_url: Optional[str] = None) -> str:
     base = (raw_url or os.getenv("OLLAMA_URL", "http://localhost:11434")).strip().rstrip("/")
     for suffix in ("/api/chat", "/api/generate", "/api", "/"):
         if base.endswith(suffix):
-            base = base[:-len(suffix)] if suffix != "/" else base
+            base = base[: -len(suffix)] if suffix != "/" else base
             break
     return base or "http://localhost:11434"
 
@@ -44,6 +91,26 @@ def _installed_models(raw_url: Optional[str] = None) -> List[str]:
 
 
 def inspect_model_availability(raw_url: Optional[str] = None, model_name: Optional[str] = None) -> dict:
+    local_base = _local_openai_base_url()
+    if local_base:
+        local_model = os.getenv("LOCAL_LLM_MODEL", "local-model").strip() or "local-model"
+        try:
+            response = requests.get(f"{local_base}/models", timeout=2)
+            if response.status_code == 200:
+                return {
+                    "available": True,
+                    "reason": "local OpenAI-compatible runtime ready",
+                    "model": local_model,
+                    "base_url": local_base,
+                }
+        except requests.exceptions.RequestException as error:
+            return {
+                "available": False,
+                "reason": "Local OpenAI-compatible server is not reachable",
+                "model": local_model,
+                "error": str(error),
+            }
+
     ollama_model = _normalize_model_name(model_name or os.getenv("OLLAMA_MODEL", "qwen2.5"))
     try:
         installed = _installed_models(raw_url)
@@ -126,16 +193,12 @@ def _model_on_disk(model_name: str) -> Optional[Path]:
     return None
 
 
-def generate_response(
+def _build_messages(
     prompt: str,
     conversation_history: Optional[List[dict]] = None,
     system_prompt: Optional[str] = None,
-) -> Tuple[Optional[str], int]:
-    ollama_chat_url = _chat_url()
-    ollama_generate_url = _generate_url()
-    ollama_model = _normalize_model_name(os.getenv("OLLAMA_MODEL", "qwen2.5"))
+) -> List[dict]:
     messages = []
-
     if system_prompt:
         messages.append({"role": "system", "content": system_prompt})
     if conversation_history:
@@ -145,6 +208,56 @@ def generate_response(
             if content:
                 messages.append({"role": role, "content": content})
     messages.append({"role": "user", "content": prompt})
+    return messages
+
+
+def _generate_local_openai(
+    base_url: str,
+    prompt: str,
+    messages: List[dict],
+) -> Tuple[Optional[str], int]:
+    model_name = os.getenv("LOCAL_LLM_MODEL", "").strip() or "local-model"
+    payload = {
+        "model": model_name,
+        "messages": messages,
+        "stream": False,
+        "temperature": LFM_DEFAULT_SAMPLING["temperature"],
+        "top_k": LFM_DEFAULT_SAMPLING["top_k"],
+        "repeat_penalty": LFM_DEFAULT_SAMPLING["repeat_penalty"],
+    }
+    try:
+        response = requests.post(f"{base_url}/chat/completions", json=payload, timeout=30)
+        response.raise_for_status()
+        data = response.json()
+        choices = data.get("choices") or []
+        raw_content = ""
+        if choices and isinstance(choices[0], dict):
+            raw_content = str((choices[0].get("message") or {}).get("content", "")).strip()
+        clean_text, thinking = extract_thinking(raw_content)
+        _set_last_thinking(thinking)
+        usage = data.get("usage") or {}
+        tokens_used = int(usage.get("total_tokens") or (len(prompt.split()) + len(clean_text.split()) + 50))
+        return clean_text, tokens_used
+    except requests.exceptions.RequestException as error:
+        print(f"Local OpenAI-compatible runtime error: {error}")
+        return None, 0
+
+
+def generate_response(
+    prompt: str,
+    conversation_history: Optional[List[dict]] = None,
+    system_prompt: Optional[str] = None,
+) -> Tuple[Optional[str], int]:
+    clear_last_thinking()
+    messages = _build_messages(prompt, conversation_history=conversation_history, system_prompt=system_prompt)
+
+    local_base = _local_openai_base_url()
+    if local_base:
+        return _generate_local_openai(local_base, prompt, messages)
+
+    ollama_chat_url = _chat_url()
+    ollama_generate_url = _generate_url()
+    ollama_model = _normalize_model_name(os.getenv("OLLAMA_MODEL", "qwen2.5"))
 
     model_status = inspect_model_availability(model_name=ollama_model)
     if not model_status.get("available"):
@@ -154,7 +267,12 @@ def generate_response(
             0,
         )
 
-    chat_payload = {"model": ollama_model, "messages": messages, "stream": False, "options": {"temperature": 0.7}}
+    chat_payload = {
+        "model": ollama_model,
+        "messages": messages,
+        "stream": False,
+        "options": dict(LFM_DEFAULT_SAMPLING),
+    }
     try:
         try:
             response = requests.post(ollama_chat_url, json=chat_payload, timeout=15)
@@ -172,15 +290,23 @@ def generate_response(
                 role = message.get("role", "user").capitalize()
                 content = message.get("content", "")
                 context += f"{role}: {content}\n"
-            generate_payload = {"model": ollama_model, "prompt": f"{context}Assistant:", "stream": False, "temperature": 0.7}
+            generate_payload = {
+                "model": ollama_model,
+                "prompt": f"{context}Assistant:",
+                "stream": False,
+                "options": dict(LFM_DEFAULT_SAMPLING),
+            }
             response = requests.post(ollama_generate_url, json=generate_payload, timeout=15)
             response.raise_for_status()
             data = response.json()
             text = str(data.get("response", "")).strip()
             if text.startswith("Assistant:"):
-                text = text[len("Assistant:"):].strip()
-        tokens_used = len(prompt.split()) + len(text.split()) + 50
-        return text.strip(), tokens_used
+                text = text[len("Assistant:") :].strip()
+
+        clean_text, thinking = extract_thinking(text)
+        _set_last_thinking(thinking)
+        tokens_used = len(prompt.split()) + len(clean_text.split()) + 50
+        return clean_text, tokens_used
     except requests.exceptions.RequestException as error:
         print(f"Ollama error: {error}")
         try:
@@ -218,9 +344,17 @@ def generate_response(
 
 
 def is_available() -> bool:
+    local_base = _local_openai_base_url()
+    if local_base:
+        try:
+            response = requests.get(f"{local_base}/models", timeout=2)
+            if response.status_code == 200:
+                return True
+        except requests.exceptions.RequestException:
+            return False
+
     try:
         response = requests.get(_tags_url(), timeout=2)
         return response.status_code == 200
     except requests.exceptions.RequestException:
         return False
-

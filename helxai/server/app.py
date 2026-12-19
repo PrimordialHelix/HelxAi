@@ -14,7 +14,9 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from helxai.brain import BrainRouter
 from helxai.config import PROJECT_DIR
 from helxai.memory.conversation_store import ConversationStore
+from helxai.models import ModelManager
 from helxai.orchestrator import HelxMasterOrchestrator
+from helxai.providers import offline_model
 from helxai.server.helpers import ServerHelpersMixin
 from helxai.server.routes import ServerRoutesMixin
 from helxai.usage_tracker import UsageTracker
@@ -35,6 +37,7 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
     brain_instances = {}
     conversation_store_instance = None
     orchestrator_instance = None
+    model_manager_instance = None
     response_cache = {}
     response_cache_lock = threading.RLock()
 
@@ -72,6 +75,12 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
         if cls.orchestrator_instance is None:
             cls.orchestrator_instance = HelxMasterOrchestrator(PROJECT_DIR.parent)
         return cls.orchestrator_instance
+
+    @classmethod
+    def _get_model_manager(cls):
+        if cls.model_manager_instance is None:
+            cls.model_manager_instance = ModelManager()
+        return cls.model_manager_instance
 
     def _ensure_conversation(self, conversation_id=None, is_private=False):
         if self.conversation_store:
@@ -252,6 +261,8 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
         last_trace = getattr(orchestrator, "last_trace", None) or {}
         route_steps = list(last_trace.get("route", []))
         latency_ms = last_trace.get("latency_ms", 0)
+        thinking = offline_model.get_last_thinking()
+        offline_model.clear_last_thinking()
 
         user_entry = None
         ai_entry = None
@@ -289,6 +300,7 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
             "request_id": request_id,
             "route": route_steps,
             "latency_ms": latency_ms,
+            "thinking": thinking,
             "profile": self._profile_payload(brain),
             "conversation": response_conversation,
             "messages": [user_entry, ai_entry],

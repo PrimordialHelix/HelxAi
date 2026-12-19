@@ -7,6 +7,7 @@ import requests
 
 import helxai.server.routes as routes_module
 from helxai.memory.conversation_store import ConversationStore
+from helxai.models import ModelManager
 from helxai.orchestrator.master_orchestrator import HelxMasterOrchestrator
 from helxai.server.app import HelxHTTPRequestHandler
 
@@ -55,10 +56,12 @@ def route_server(tmp_path):
     brain = _StubBrain()
     orchestrator = HelxMasterOrchestrator(tmp_path)
     usage = _StubUsageTracker()
+    model_manager = ModelManager(models_dir=tmp_path / "models")
 
     class RouteTestHandler(HelxHTTPRequestHandler):
         conversation_store_instance = store
         orchestrator_instance = orchestrator
+        model_manager_instance = model_manager
         response_cache = {}
 
         def __init__(self, *args, **kwargs):
@@ -302,3 +305,66 @@ def test_malformed_json_invalid_ids_and_unknown_routes(route_server):
 
     unknown = requests.post(f"{route_server}/api/does-not-exist", json={}, timeout=5)
     assert unknown.status_code == 404
+
+
+def test_models_endpoints_allowlist_download_cancel_and_select(route_server, monkeypatch):
+    listing = requests.get(f"{route_server}/api/models", timeout=5)
+    assert listing.status_code == 200
+    body = listing.json()
+    assert body["recommended_model"] in {"lfm3-1.7b", "lfm2.5-2.6b"}
+    assert len(body["models"]) == 2
+    assert body["active_model"] is None
+
+    bad_dl = requests.post(
+        f"{route_server}/api/models/download",
+        json={"model_id": "unlisted-model"},
+        timeout=5,
+    )
+    assert bad_dl.status_code == 400
+
+    bad_select = requests.post(
+        f"{route_server}/api/models/select",
+        json={"model_id": "lfm3-1.7b"},
+        timeout=5,
+    )
+    assert bad_select.status_code == 400
+
+    class _FakeStream:
+        headers = {"Content-Length": "512"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def raise_for_status(self):
+            return None
+
+        def iter_content(self, chunk_size=65536):
+            yield b"Z" * 512
+
+    monkeypatch.setattr("helxai.models.manager.requests.get", lambda *a, **kw: _FakeStream())
+    started = requests.post(
+        f"{route_server}/api/models/download",
+        json={"model_id": "lfm3-1.7b"},
+        timeout=5,
+    )
+    assert started.status_code == 202
+
+    for _ in range(40):
+        poll = requests.get(f"{route_server}/api/models", timeout=5).json()
+        if poll["download"]["status"] == "completed":
+            break
+    assert poll["download"]["status"] == "completed"
+
+    selected = requests.post(
+        f"{route_server}/api/models/select",
+        json={"model_id": "lfm3-1.7b"},
+        timeout=5,
+    )
+    assert selected.status_code == 200
+    assert selected.json()["active_model"] == "lfm3-1.7b"
+
+    cancelled = requests.post(f"{route_server}/api/models/cancel", timeout=5)
+    assert cancelled.status_code == 200

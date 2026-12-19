@@ -11,6 +11,9 @@
     filterQuery: "",
     editingConversationId: null,
     totalTokens: 0,
+    modelsData: null,
+    setupDismissed: false,
+    modelPollTimer: null,
   };
 
   const dom = {
@@ -48,6 +51,25 @@
     inspectorUser: document.getElementById("inspectorUser"),
     inspectorProfileMode: document.getElementById("inspectorProfileMode"),
     inspectorPersistence: document.getElementById("inspectorPersistence"),
+    modelsBtn: document.getElementById("modelsBtn"),
+    setupBanner: document.getElementById("setupBanner"),
+    setupTitle: document.getElementById("setupTitle"),
+    setupDesc: document.getElementById("setupDesc"),
+    setupDownloadBtn: document.getElementById("setupDownloadBtn"),
+    setupCancelBtn: document.getElementById("setupCancelBtn"),
+    setupManageBtn: document.getElementById("setupManageBtn"),
+    dismissSetupBtn: document.getElementById("dismissSetupBtn"),
+    setupProgressWrap: document.getElementById("setupProgressWrap"),
+    setupProgressBar: document.getElementById("setupProgressBar"),
+    setupProgressText: document.getElementById("setupProgressText"),
+    modelsModal: document.getElementById("modelsModal"),
+    modelsMetaLine: document.getElementById("modelsMetaLine"),
+    closeModelsBtn: document.getElementById("closeModelsBtn"),
+    modalProgressWrap: document.getElementById("modalProgressWrap"),
+    modalProgressLabel: document.getElementById("modalProgressLabel"),
+    modalProgressBar: document.getElementById("modalProgressBar"),
+    modalCancelBtn: document.getElementById("modalCancelBtn"),
+    modelsModalList: document.getElementById("modelsModalList"),
   };
 
   function clearChildren(element) {
@@ -309,7 +331,8 @@
     const route = Array.isArray(meta.route) ? meta.route : [];
     const provider = meta.provider || "";
     const latency = typeof meta.latency_ms === "number" ? meta.latency_ms : null;
-    if (!route.length && !provider && latency === null) {
+    const thinking = typeof meta.thinking === "string" ? meta.thinking.trim() : "";
+    if (!route.length && !provider && latency === null && !thinking) {
       return null;
     }
 
@@ -330,8 +353,18 @@
     if (route.length) {
       parts.push(route.length + " route steps");
     }
+    if (thinking) {
+      parts.push("reasoning");
+    }
     summary.textContent = "Trace: " + parts.join(" | ");
     details.appendChild(summary);
+
+    if (thinking) {
+      const pre = document.createElement("pre");
+      pre.className = "trace-thinking";
+      pre.textContent = thinking;
+      details.appendChild(pre);
+    }
 
     if (route.length) {
       const list = document.createElement("ol");
@@ -806,6 +839,7 @@
           mode: donePayload.mode || state.mode,
           latency_ms: donePayload.latency_ms,
           route: donePayload.route,
+          thinking: donePayload.thinking || "",
         });
         if (trace) {
           assistantNode.article.appendChild(trace);
@@ -913,11 +947,243 @@
     sendMessage(dom.promptInput.value);
   });
 
+  function formatMb(bytes) {
+    return (Number(bytes || 0) / (1024 * 1024)).toFixed(1) + " MB";
+  }
+
+  function formatSpeed(bps) {
+    const mbps = Number(bps || 0) / (1024 * 1024);
+    return mbps >= 0.1 ? mbps.toFixed(1) + " MB/s" : "";
+  }
+
+  function stopModelPolling() {
+    if (state.modelPollTimer) {
+      window.clearInterval(state.modelPollTimer);
+      state.modelPollTimer = null;
+    }
+  }
+
+  function ensureModelPolling() {
+    if (state.modelPollTimer) {
+      return;
+    }
+    state.modelPollTimer = window.setInterval(() => {
+      refreshModels();
+    }, 600);
+  }
+
+  function renderModelsUi(data) {
+    if (!data) {
+      return;
+    }
+    state.modelsData = data;
+    const models = Array.isArray(data.models) ? data.models : [];
+    const dl = data.download || {};
+    const isDownloading = dl.status === "downloading" || dl.status === "cancelling";
+    const installedCount = models.filter((m) => m.installed).length;
+    const recommended = models.find((m) => m.id === data.recommended_model) || models[0];
+
+    const progressText = [
+      (dl.percent || 0).toFixed(1) + "%",
+      formatMb(dl.downloaded_bytes) + " / " + formatMb(dl.total_bytes),
+      formatSpeed(dl.speed_bps),
+    ]
+      .filter(Boolean)
+      .join(" | ");
+
+    const shouldShowSetup =
+      !state.setupDismissed &&
+      (isDownloading || (installedCount === 0 && !data.has_hosted_provider));
+    dom.setupBanner.hidden = !shouldShowSetup;
+    if (recommended) {
+      dom.setupTitle.textContent = isDownloading
+        ? "Downloading " + (dl.model_id || recommended.name)
+        : "No local model installed";
+      dom.setupDesc.textContent =
+        "Detected " +
+        (data.ram_gb || "?") +
+        " GB RAM. Recommended: " +
+        recommended.name +
+        " (" +
+        recommended.size_label +
+        ", " +
+        recommended.tag +
+        ")";
+      dom.setupDownloadBtn.textContent = "Download " + recommended.name;
+      dom.setupDownloadBtn.dataset.modelId = recommended.id;
+    }
+    dom.setupDownloadBtn.hidden = isDownloading;
+    dom.setupCancelBtn.hidden = !isDownloading;
+    dom.setupProgressWrap.hidden = !isDownloading;
+    dom.setupProgressBar.style.width = Math.min(100, Number(dl.percent || 0)) + "%";
+    dom.setupProgressText.textContent = progressText;
+
+    dom.modelsMetaLine.textContent =
+      (data.ram_gb || "?") + " GB RAM detected | Storage: " + (data.models_dir || "local");
+    dom.modalProgressWrap.hidden = !isDownloading;
+    dom.modalProgressLabel.textContent = "Downloading " + (dl.model_id || "") + ": " + progressText;
+    dom.modalProgressBar.style.width = Math.min(100, Number(dl.percent || 0)) + "%";
+
+    clearChildren(dom.modelsModalList);
+    models.forEach((model) => {
+      const card = document.createElement("div");
+      card.className = "model-card";
+
+      const info = document.createElement("div");
+      info.className = "model-card-info";
+
+      const head = document.createElement("div");
+      head.className = "model-card-head";
+      const nameEl = document.createElement("span");
+      nameEl.className = "model-card-name";
+      nameEl.textContent = model.name;
+      head.appendChild(nameEl);
+
+      if (model.recommended) {
+        const recBadge = document.createElement("span");
+        recBadge.className = "model-badge";
+        recBadge.textContent = "Recommended";
+        head.appendChild(recBadge);
+      }
+      if (model.active) {
+        const activeBadge = document.createElement("span");
+        activeBadge.className = "model-badge is-active";
+        activeBadge.textContent = "Active";
+        head.appendChild(activeBadge);
+      }
+
+      const metaEl = document.createElement("div");
+      metaEl.className = "muted-note";
+      metaEl.textContent = model.tag + " | " + model.size_label;
+
+      const fileEl = document.createElement("div");
+      fileEl.className = "muted-note mono";
+      fileEl.textContent = model.filename;
+
+      info.appendChild(head);
+      info.appendChild(metaEl);
+      info.appendChild(fileEl);
+
+      const actionBtn = document.createElement("button");
+      actionBtn.type = "button";
+      if (model.installed) {
+        actionBtn.className = model.active ? "tool-btn" : "send-btn";
+        actionBtn.textContent = model.active ? "Selected" : "Use model";
+        actionBtn.disabled = Boolean(model.active);
+        actionBtn.addEventListener("click", () => selectLocalModel(model.id));
+      } else {
+        actionBtn.className = "send-btn";
+        actionBtn.textContent =
+          isDownloading && dl.model_id === model.id ? "Downloading..." : "Download";
+        actionBtn.disabled = isDownloading;
+        actionBtn.addEventListener("click", () => startModelDownload(model.id));
+      }
+
+      card.appendChild(info);
+      card.appendChild(actionBtn);
+      dom.modelsModalList.appendChild(card);
+    });
+
+    if (isDownloading) {
+      ensureModelPolling();
+    } else {
+      stopModelPolling();
+      if (dl.status === "error" && dl.error) {
+        showError("Model download failed: " + dl.error);
+      }
+    }
+  }
+
+  async function refreshModels() {
+    try {
+      const data = await apiJson("/api/models");
+      renderModelsUi(data);
+    } catch (_err) {
+      // Keep UI functional if models endpoint is unavailable.
+    }
+  }
+
+  async function startModelDownload(modelId) {
+    if (!modelId) {
+      return;
+    }
+    hideError();
+    try {
+      await apiJson("/api/models/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model_id: modelId }),
+      });
+      ensureModelPolling();
+      await refreshModels();
+    } catch (err) {
+      showError("Download failed: " + err.message);
+    }
+  }
+
+  async function cancelModelDownload() {
+    try {
+      await apiJson("/api/models/cancel", { method: "POST" });
+      await refreshModels();
+    } catch (err) {
+      showError("Cancel failed: " + err.message);
+    }
+  }
+
+  async function selectLocalModel(modelId) {
+    try {
+      const updated = await apiJson("/api/models/select", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model_id: modelId }),
+      });
+      renderModelsUi(updated);
+    } catch (err) {
+      showError("Select model failed: " + err.message);
+    }
+  }
+
+  dom.modelsBtn.addEventListener("click", () => {
+    dom.modelsModal.hidden = false;
+    refreshModels();
+  });
+  dom.setupManageBtn.addEventListener("click", () => {
+    dom.modelsModal.hidden = false;
+    refreshModels();
+  });
+  dom.closeModelsBtn.addEventListener("click", () => {
+    dom.modelsModal.hidden = true;
+  });
+  dom.modelsModal.addEventListener("click", (event) => {
+    if (event.target === dom.modelsModal) {
+      dom.modelsModal.hidden = true;
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !dom.modelsModal.hidden) {
+      dom.modelsModal.hidden = true;
+    }
+  });
+  dom.setupDownloadBtn.addEventListener("click", () => {
+    startModelDownload(dom.setupDownloadBtn.dataset.modelId);
+  });
+  dom.setupCancelBtn.addEventListener("click", cancelModelDownload);
+  dom.modalCancelBtn.addEventListener("click", cancelModelDownload);
+  dom.dismissSetupBtn.addEventListener("click", () => {
+    state.setupDismissed = true;
+    dom.setupBanner.hidden = true;
+  });
+
   dom.stopBtn.addEventListener("click", () => {
     if (state.abortController) {
       state.abortController.abort();
     }
   });
 
-  Promise.all([refreshStatus(), refreshVoiceStatus(), loadConversations()]).catch(() => {});
+  Promise.all([
+    refreshStatus(),
+    refreshVoiceStatus(),
+    loadConversations(),
+    refreshModels(),
+  ]).catch(() => {});
 })();

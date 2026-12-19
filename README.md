@@ -42,10 +42,14 @@ Copy `.env.example` to `.env` and set only the variables for services you use.
 Hosted model providers are optional; the local application and its fallback
 responses can run without their API keys.
 
-The model router supports Groq, OpenRouter, Cloudflare, and Ollama. Web search
-tries Serper, then Brave, then its HTML fallback. The search keys
-`SERPER_API_KEY` and `BRAVE_API_KEY` are optional; `BRAVE_SEARCH_API_KEY` is
-also accepted as a legacy Brave key.
+The model router supports Groq, OpenRouter, Cloudflare, Ollama, and local
+OpenAI-compatible runtimes (`LOCAL_LLM_BASE_URL` / `LOCAL_LLM_MODEL`, such as
+`llama-server`, LM Studio, or KoboldCpp). Local GGUF downloads are stored in a
+per-user app-data folder (`%LOCALAPPDATA%\HelxAI\models` on Windows,
+`~/.local/share/helxai/models` on Linux/macOS, overridable via
+`HELX_MODELS_DIR`). Web search tries Serper, then Brave, then its HTML
+fallback. The search keys `SERPER_API_KEY` and `BRAVE_API_KEY` are optional;
+`BRAVE_SEARCH_API_KEY` is also accepted as a legacy Brave key.
 
 The default JSON and SQLite paths do not require the optional database
 dependencies. Install those separately only if your setup needs them:

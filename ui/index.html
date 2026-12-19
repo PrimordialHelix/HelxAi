@@ -64,6 +64,15 @@
         <div class="topbar-right">
           <button
             class="toggle-pill"
+            id="modelsBtn"
+            type="button"
+            title="Manage local models"
+          >
+            <span>Models</span>
+          </button>
+
+          <button
+            class="toggle-pill"
             id="privateToggleBtn"
             type="button"
             aria-pressed="false"
@@ -88,6 +97,25 @@
           </button>
         </div>
       </header>
+
+      <section class="setup-banner" id="setupBanner" aria-label="Local model setup" hidden>
+        <div class="setup-banner-main">
+          <div class="setup-banner-copy">
+            <strong class="setup-title" id="setupTitle">No local model installed</strong>
+            <span class="setup-desc" id="setupDesc">Download the recommended local model for this PC to chat offline.</span>
+          </div>
+          <div class="setup-banner-actions">
+            <button class="send-btn" id="setupDownloadBtn" type="button">Download recommended</button>
+            <button class="tool-btn" id="setupCancelBtn" type="button" hidden>Cancel</button>
+            <button class="tool-btn" id="setupManageBtn" type="button">All models</button>
+            <button class="error-dismiss" id="dismissSetupBtn" type="button" aria-label="Dismiss setup">Dismiss</button>
+          </div>
+        </div>
+        <div class="setup-progress" id="setupProgressWrap" hidden>
+          <div class="progress-track"><div class="progress-fill" id="setupProgressBar"></div></div>
+          <span class="mono setup-progress-text" id="setupProgressText">0%</span>
+        </div>
+      </section>
 
       <main class="chat-canvas" id="chatCanvas">
         <div class="chat-stream" id="chatStream">
@@ -208,6 +236,30 @@
         </section>
       </div>
     </aside>
+  </div>
+
+  <div class="modal-backdrop" id="modelsModal" role="dialog" aria-modal="true" aria-labelledby="modelsModalTitle" hidden>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="modelsModalTitle">Local Models</h2>
+          <div class="muted-note mono" id="modelsMetaLine">Detecting hardware...</div>
+        </div>
+        <button class="icon-btn" id="closeModelsBtn" type="button" aria-label="Close models panel">
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M4 4l8 8M12 4l-8 8"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-progress" id="modalProgressWrap" hidden>
+        <div class="kv-row">
+          <span class="mono" id="modalProgressLabel">Downloading...</span>
+          <button class="stop-btn" id="modalCancelBtn" type="button">Cancel</button>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="modalProgressBar"></div></div>
+      </div>
+      <div class="modal-body" id="modelsModalList"></div>
+    </div>
   </div>
 
   <script src="app.js"></script>

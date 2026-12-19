@@ -22,6 +22,7 @@ class ModelRouter:
         self.usage_tracker = UsageTracker()
         self.conversation_logger = ConversationLogger()
         self.current_provider = None
+        self.last_thinking = ""
         self.max_attempts = 3
         self.retry_base_delay = 0.35
         self.health_path = DATA_DIR / "provider_health.json"

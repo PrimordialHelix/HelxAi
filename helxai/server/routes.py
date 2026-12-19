@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 import traceback
 from urllib.parse import urlparse
@@ -105,6 +106,16 @@ class ServerRoutesMixin:
 
         if parsed_path.path == "/api/voice/status":
             self._send_json({"voice_input": True, "voice_output": True})
+            return
+
+        if parsed_path.path == "/api/models":
+            payload = self._get_model_manager().get_status()
+            has_hosted_key = any(
+                bool(os.getenv(key, "").strip())
+                for key in ("GROQ_API_KEY", "OPENROUTER_API_KEY", "CLOUDFLARE_API_TOKEN")
+            )
+            payload["has_hosted_provider"] = has_hosted_key
+            self._send_json(payload)
             return
 
         if parsed_path.path == "/api/orchestrator/status":
@@ -270,6 +281,36 @@ class ServerRoutesMixin:
             )
             conversation = self._seed_opening_message(conversation)
             self._send_json({"conversation": conversation}, status=201)
+            return
+
+        if parsed_path.path == "/api/models/download":
+            try:
+                data = self._read_json_body()
+                model_id = data.get("model_id")
+                progress = self._get_model_manager().start_download(model_id)
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            except RuntimeError as error:
+                self._send_json({"error": str(error)}, status=409)
+                return
+            self._send_json({"download": progress}, status=202)
+            return
+
+        if parsed_path.path == "/api/models/cancel":
+            progress = self._get_model_manager().cancel_download()
+            self._send_json({"download": progress})
+            return
+
+        if parsed_path.path == "/api/models/select":
+            try:
+                data = self._read_json_body()
+                model_id = data.get("model_id")
+                status = self._get_model_manager().select_model(model_id)
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            self._send_json(status)
             return
 
         if parsed_path.path == "/api/tts":
