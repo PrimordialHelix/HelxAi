@@ -344,7 +344,14 @@ def test_models_endpoints_allowlist_download_cancel_and_select(route_server, mon
         def iter_content(self, chunk_size=65536):
             yield b"Z" * 512
 
-    monkeypatch.setattr("helxai.models.manager.requests.get", lambda *a, **kw: _FakeStream())
+    real_get = requests.get
+
+    def _fake_get(url, *args, **kwargs):
+        if "huggingface.co" in str(url):
+            return _FakeStream()
+        return real_get(url, *args, **kwargs)
+
+    monkeypatch.setattr("helxai.models.manager.requests.get", _fake_get)
     started = requests.post(
         f"{route_server}/api/models/download",
         json={"model_id": "lfm3-1.7b"},
