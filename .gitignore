@@ -80,5 +80,13 @@ target/
 *TODO.md
 *TODO_codex_runtime_loop.md
 
+# Local agent skills and metadata
 .agents/
+.claude/
+.codex/
+.gemini/
+skills/
+skills-lock.json
+**/SKILL.md
+
 tools/installers/
