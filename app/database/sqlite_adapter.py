@@ -49,18 +49,15 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
     async def connect(self) -> bool:
         """Establish connection to SQLite database."""
         try:
-            # Create directory if it doesn't exist
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
             
-            # Connect to database
             self._connection = sqlite3.connect(
                 self.db_path,
                 check_same_thread=False,
                 timeout=30.0
             )
-            self._connection.row_factory = sqlite3.Row  # Enable dict-like access
+            self._connection.row_factory = sqlite3.Row
             
-            # Configure connection
             self._connection.execute("PRAGMA journal_mode=WAL")
             self._connection.execute("PRAGMA synchronous=NORMAL")
             self._connection.execute("PRAGMA cache_size=10000")
@@ -69,7 +66,6 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
             if self.enable_foreign_keys:
                 self._connection.execute("PRAGMA foreign_keys=ON")
             
-            # Create tables
             await self._create_tables()
             
             self._connected = True
@@ -99,16 +95,13 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
         try:
             validate_conversation(conversation)
             
-            # Generate ID if not provided
             if not conversation.id:
                 conversation.id = generate_id()
             
-            # Set timestamps
             if not conversation.created_at:
                 conversation.created_at = datetime.now()
             conversation.updated_at = datetime.now()
             
-            # Serialize messages
             messages_json = json.dumps([
                 {
                     'id': msg.id,
@@ -120,7 +113,6 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
                 for msg in (conversation.messages or [])
             ])
             
-            # Serialize metadata
             metadata_json = json.dumps(conversation.metadata or {})
             tags_json = json.dumps(conversation.tags or [])
             embeddings_json = json.dumps(conversation.embeddings or [])
@@ -178,10 +170,8 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
         try:
             validate_conversation(conversation)
             
-            # Update timestamp
             conversation.updated_at = datetime.now()
             
-            # Serialize data
             messages_json = json.dumps([
                 {
                     'id': msg.id,
@@ -294,25 +284,20 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
             raise ConnectionError("Database not connected")
         
         try:
-            # Get existing conversation
             conversation = await self.get_conversation(conversation_id)
             if not conversation:
                 raise QueryError(f"Conversation {conversation_id} not found")
             
-            # Generate message ID if not provided
             if not message.id:
                 message.id = generate_id()
             
-            # Set timestamp
             if not message.timestamp:
                 message.timestamp = datetime.now()
             
-            # Add message to conversation
             if not conversation.messages:
                 conversation.messages = []
             conversation.messages.append(message)
             
-            # Update conversation
             await self.update_conversation(conversation)
             
             return True
@@ -351,7 +336,6 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
         try:
             validate_user_profile(profile)
             
-            # Serialize data
             preferences_json = json.dumps(profile.preferences or {})
             restrictions_json = json.dumps([
                 {
@@ -380,10 +364,8 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
             async with self._lock:
                 cursor = self._connection.cursor()
                 
-                # Check if profile exists
                 cursor.execute("SELECT user_id FROM user_profiles WHERE user_id = ?", (profile.user_id,))
                 if cursor.fetchone():
-                    # Update existing profile
                     cursor.execute("""
                         UPDATE user_profiles SET
                             preferences = ?, restrictions = ?, interaction_history = ?,
@@ -395,7 +377,6 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
                         profile.user_id
                     ))
                 else:
-                    # Insert new profile
                     cursor.execute("""
                         INSERT INTO user_profiles (
                             user_id, preferences, restrictions, interaction_history,
@@ -440,11 +421,9 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
             raise ConnectionError("Database not connected")
         
         try:
-            # Generate ID if not provided
             if not restriction.id:
                 restriction.id = generate_id()
             
-            # Set timestamp
             if not restriction.created_at:
                 restriction.created_at = datetime.now()
             
@@ -492,7 +471,6 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
             async with self._lock:
                 cursor = self._connection.cursor()
                 
-                # Get basic stats
                 cursor.execute("SELECT COUNT(*) FROM conversations")
                 conversation_count = cursor.fetchone()[0]
                 
@@ -502,7 +480,6 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
                 cursor.execute("SELECT COUNT(*) FROM restrictions WHERE active = 1")
                 restriction_count = cursor.fetchone()[0]
                 
-                # Get database file size
                 file_size = self.db_path.stat().st_size if self.db_path.exists() else 0
                 
                 health = {
@@ -527,14 +504,12 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
                 "last_check": datetime.now().isoformat()
             }
     
-    # Private methods
     
     async def _create_tables(self):
         """Create database tables."""
         try:
             cursor = self._connection.cursor()
             
-            # Create conversations table
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS conversations (
                     id TEXT PRIMARY KEY,
@@ -551,7 +526,6 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
                 )
             """)
             
-            # Create user_profiles table
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS user_profiles (
                     user_id TEXT PRIMARY KEY,
@@ -564,7 +538,6 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
                 )
             """)
             
-            # Create restrictions table
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS restrictions (
                     id TEXT PRIMARY KEY,
@@ -577,7 +550,6 @@ class SQLiteDatabaseAdapter(DatabaseInterface):
                 )
             """)
             
-            # Create indexes for performance
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_conversations_user_id ON conversations(user_id)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_conversations_updated_at ON conversations(updated_at)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_restrictions_user_id ON restrictions(user_id)")

@@ -53,12 +53,10 @@ class GroqClient:
             data = response.json()
             text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
 
-            # Track usage
             usage = data.get("usage", {})
             tokens_used = usage.get("total_tokens", len(prompt.split()) + len(text.split()) + 50)
             self.used_tokens += tokens_used
 
-            # Token safety: limit response length
             if len(text) > 1500:
                 text = text[:1500] + "... [response truncated for token safety]"
 

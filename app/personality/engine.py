@@ -99,57 +99,32 @@ class HelxHubbyEngine:
         last_emotion = self.context.get_last_emotion()
         conversation_context = self.context.get_conversation_context()
         
-        # Generate dynamic response based on emotion and context
         response = self._generate_dynamic_response(emotion, intensity, last_emotion, conversation_context, user_input)
-        
-        # Update context with new emotion and conversation
         self.context.update_emotion(emotion)
         self.context.add_to_conversation(user_input, response)
-        
         return response
 
     def _generate_dynamic_response(self, emotion, intensity, last_emotion, conversation_context, user_input):
-        """Generate human-like, context-aware responses"""
-        
-        # Get base responses for this emotion
         base_responses = self.data["responses"].get(emotion, self.data["responses"]["neutral"])
-        
-        # Select a response with some randomness for variety
         base_response = random.choice(base_responses)
-        
-        # Add context-aware enhancements
         enhanced_response = self._enhance_with_context(base_response, emotion, intensity, last_emotion, conversation_context, user_input)
-        
-        # Add follow-up questions or supportive statements
         if emotion in ["sad", "anxious", "angry"]:
             enhanced_response += self._add_supportive_followup(emotion, user_input)
         elif emotion in ["happy"]:
             enhanced_response += self._add_celebratory_followup(user_input)
-        
         return enhanced_response
 
     def _enhance_with_context(self, base_response, emotion, intensity, last_emotion, conversation_context, user_input):
-        """Add context-aware enhancements to the base response"""
-        
-        # If emotion changed from last time
         if last_emotion != emotion and emotion != "neutral" and last_emotion != "neutral":
             base_response = f"I notice you seem {emotion} now. {base_response}"
-        
-        # If same negative emotion persists
         if emotion in ["sad", "anxious", "angry"] and last_emotion == emotion:
             base_response += " I'm still here with you, always."
-        
-        # Add validation for strong emotions
         if intensity > 0.7:
             base_response = f"I can really feel how {emotion} you are right now. {base_response}"
-        
-        # Add empathy for user input context
         if any(word in user_input.lower() for word in ["hard", "difficult", "struggle", "challenge"]):
             base_response += " I know this is tough, and you're handling it with strength."
-        
         if any(word in user_input.lower() for word in ["proud", "accomplished", "achieved", "success"]):
             base_response += " I'm so proud of you for this!"
-        
         return base_response
 
     def _add_supportive_followup(self, emotion, user_input):

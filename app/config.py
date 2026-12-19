@@ -46,24 +46,19 @@ for path in [
 ]:
     path.mkdir(parents=True, exist_ok=True)
 
-# AI Provider settings
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 CLOUDFLARE_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID")
 CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN")
 
-# Ollama settings
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3.5")
 OLLAMA_MODELS = os.getenv("OLLAMA_MODELS")
 
-# Online mode settings
 ONLINE_MODEL = os.getenv("ONLINE_MODEL", "gpt-3.5-turbo")
 
-# Debug settings
 DEBUG = os.getenv("DEBUG", "false").lower() == "true"
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
-# Application settings
 APP_NAME = "Helx AI Assistant"
 VERSION = "1.0.0"

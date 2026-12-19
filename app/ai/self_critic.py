@@ -16,12 +16,7 @@ class SelfCritic:
         user_prompt: str, 
         context: Dict = None
     ) -> Tuple[Optional[str], Dict]:
-        """
-        Perform self-critique on a response.
-        
-        Returns:
-            Tuple of (critiqued_response, critique_info)
-        """
+        """Perform self-critique on a response and return (response, info)."""
         context = context or {}
         
         validation_result = self.validator.validate_response(original_response, context)
@@ -89,29 +84,21 @@ Please provide a corrected answer that addresses these issues. If you cannot ver
         
         improved_response = response
         
-        # Add warnings for unverifiable statistics
         statistic_issues = [issue for issue in issues if issue["type"] == "unverifiable_statistic"]
         if statistic_issues:
-            warning = "\n\n⚠️ **Note**: I could not verify the statistics mentioned above locally. Please verify these claims from reliable sources."
-            improved_response += warning
-        
-        # Add hallucination warnings
+            improved_response += "\n\nNote: I could not verify the statistics mentioned above locally. Please verify these claims from reliable sources."
+
         hallucination_issues = [issue for issue in issues if issue["type"] == "hallucination"]
         if hallucination_issues:
-            warning = "\n\n⚠️ **Note**: Some information in this response may be inaccurate or unverified. Please double-check any mentioned code, libraries, or results."
-            improved_response += warning
-        
-        # Add contradiction warnings
+            improved_response += "\n\nNote: Some information in this response may be inaccurate or unverified. Please double-check any mentioned code, libraries, or results."
+
         contradiction_issues = [issue for issue in issues if issue["type"] == "contradiction"]
         if contradiction_issues:
-            warning = "\n\n⚠️ **Note**: This response may contain contradictory information. Please review carefully for logical consistency."
-            improved_response += warning
-        
-        # Add constraint violation warnings
+            improved_response += "\n\nNote: This response may contain contradictory information. Please review carefully for logical consistency."
+
         constraint_issues = [issue for issue in issues if issue["type"] == "constraint_violation"]
         if constraint_issues:
-            warning = "\n\n⚠️ **Note**: This response may not respect all specified constraints. Please review for compliance."
-            improved_response += warning
+            improved_response += "\n\nNote: This response may not respect all specified constraints. Please review for compliance."
         
         return improved_response
     
@@ -135,12 +122,7 @@ Please provide a corrected answer that addresses these issues. If you cannot ver
         context: Dict = None,
         max_attempts: int = 2
     ) -> Tuple[str, Dict]:
-        """
-        Get the final response after self-critique.
-        
-        Returns:
-            Tuple of (final_response, critique_summary)
-        """
+        """Run self-critique up to max_attempts and return (final_response, summary)."""
         current_response = response
         current_context = context or {}
         
@@ -173,7 +155,6 @@ Please provide a corrected answer that addresses these issues. If you cannot ver
         }
 
 
-# Global self-critic instance
 _critic = None
 
 

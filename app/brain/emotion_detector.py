@@ -174,16 +174,14 @@ class EmotionDetector:
                 if any(self._contains_phrase(lower, keyword) for keyword in keywords):
                     scores[emotion] += 1.0
 
-        # Enhanced exam-related context detection
         exam_keywords = ["exam", "test", "study", "revision", "tomorrow", "deadline", "assignment"]
         has_exam_context = any(self._contains_phrase(lower, keyword) for keyword in exam_keywords)
         
         if has_exam_context:
-            scores["stressed"] += 2.5  # Stronger boost for exam stress
-            scores["anxious"] += 1.5   # Enhanced anxiety boost
-            scores["confused"] += 1.0  # Exam confusion boost
+            scores["stressed"] += 2.5
+            scores["anxious"] += 1.5
+            scores["confused"] += 1.0
             
-            # Special boost for immediate exam timing
             if self._contains_phrase(lower, "tomorrow") or self._contains_phrase(lower, "today"):
                 scores["stressed"] += 1.0
                 scores["anxious"] += 1.0
@@ -192,10 +190,8 @@ class EmotionDetector:
             scores["lonely"] += 1.0
             scores["stressed"] += 1.0
 
-        # Enhanced temporal context awareness
         recent_time_markers = ["today", "tomorrow", "tonight", "this week", "this month", "recently", "lately"]
         if any(self._contains_phrase(lower, marker) for marker in recent_time_markers):
-            # Boost emotions that are more likely to be current/recent
             scores["stressed"] += 0.5
             scores["anxious"] += 0.5
             scores["happy"] += 0.5

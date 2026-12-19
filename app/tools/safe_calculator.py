@@ -8,7 +8,6 @@ class SafeCalculator:
     """Safe expression evaluator that replaces eval() with security controls."""
     
     def __init__(self):
-        # Define allowed operations
         self.operators = {
             ast.Add: operator.add,
             ast.Sub: operator.sub,
@@ -21,7 +20,6 @@ class SafeCalculator:
             ast.UAdd: operator.pos,
         }
         
-        # Define allowed functions
         self.functions = {
             'abs': abs,
             'round': round,
@@ -41,7 +39,6 @@ class SafeCalculator:
             'floor': math.floor,
         }
         
-        # Define allowed constants
         self.constants = {
             'pi': math.pi,
             'e': math.e,
@@ -49,30 +46,16 @@ class SafeCalculator:
         }
     
     def evaluate(self, expression: str) -> Union[float, int, str]:
-        """
-        Safely evaluate a mathematical expression.
-        
-        Args:
-            expression: Mathematical expression string
-            
-        Returns:
-            Computed result or error message
-        """
+        """Safely evaluate a mathematical expression and return the result or an error string."""
         try:
-            # Clean and validate expression
             expression = self._clean_expression(expression)
-            
-            # Parse the expression
             tree = ast.parse(expression, mode='eval')
-            
-            # Evaluate the AST
             result = self._eval_node(tree.body)
-            
-            # Validate result
+
             if isinstance(result, (int, float)):
                 if math.isnan(result) or math.isinf(result):
                     return "Error: Result is not a valid number"
-                if abs(result) > 1e15:  # Prevent extremely large numbers
+                if abs(result) > 1e15:
                     return "Error: Result too large"
                 return result
             else:
@@ -89,24 +72,17 @@ class SafeCalculator:
     
     def _clean_expression(self, expression: str) -> str:
         """Clean and validate the expression string."""
-        # Remove extra whitespace
         expression = ' '.join(expression.split())
-        
-        # Check for dangerous patterns
         dangerous_patterns = [
             'import', 'exec', 'eval', 'open', 'file', 'read', 'write',
             '__', 'lambda', 'for', 'while', 'if', 'else', 'try', 'except'
         ]
-        
         expression_lower = expression.lower()
         for pattern in dangerous_patterns:
             if pattern in expression_lower:
                 raise ValueError(f"Potentially dangerous pattern detected: {pattern}")
-        
-        # Limit expression length
         if len(expression) > 1000:
             raise ValueError("Expression too long")
-        
         return expression
     
     def _eval_node(self, node: ast.AST) -> Union[float, int]:
@@ -146,7 +122,6 @@ class SafeCalculator:
             raise ValueError(f"Unsupported node type: {type(node).__name__}")
 
 
-# Global calculator instance
 _calculator = None
 
 

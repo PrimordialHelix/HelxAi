@@ -103,12 +103,10 @@ class HelxAITester:
             print(f"Question: {question['question']}")
             print("-" * 60)
             
-            # Send the question
             start_time = time.time()
             response = self.send_message(question['question'])
             end_time = time.time()
-            
-            # Analyze the response
+
             result = {
                 "question_id": question['id'],
                 "category": question['category'],
@@ -118,19 +116,10 @@ class HelxAITester:
                 "issues": [],
                 "score": 0
             }
-            
-            # Check for issues
             self.analyze_response(result)
-            
-            # Calculate score
             result['score'] = self.calculate_score(result)
-            
             results.append(result)
-            
-            # Print results
             self.print_result(result)
-            
-            # Wait between questions to avoid overwhelming the system
             time.sleep(2)
         
         return results
@@ -139,19 +128,16 @@ class HelxAITester:
         """Analyze the response for common issues."""
         response = result['response']
         
-        # Check for errors
         if 'error' in response:
             result['issues'].append(f"Server error: {response['error']}")
             return
-        
-        # Check for empty response
+
         if not response.get('response'):
             result['issues'].append("Empty response received")
             return
-        
+
         response_text = response['response']
-        
-        # Check for generic responses
+
         generic_phrases = [
             "I don't know",
             "I'm sorry",
@@ -164,37 +150,30 @@ class HelxAITester:
             "I don't have access",
             "I don't have the capability"
         ]
-        
         for phrase in generic_phrases:
             if phrase.lower() in response_text.lower():
                 result['issues'].append(f"Generic response detected: '{phrase}'")
                 break
-        
-        # Check for response length
+
         word_count = len(response_text.split())
         if word_count < 50:
             result['issues'].append(f"Response too short ({word_count} words)")
-        
-        # Check for repetition
+
         lines = response_text.split('\n')
         if len(lines) > 5:
-            # Check for repeated lines
             line_counts = {}
             for line in lines:
                 line = line.strip()
-                if len(line) > 10:  # Ignore very short lines
+                if len(line) > 10:
                     line_counts[line] = line_counts.get(line, 0) + 1
-            
             repeated_lines = [line for line, count in line_counts.items() if count > 1]
             if repeated_lines:
                 result['issues'].append(f"Repeated content detected: {len(repeated_lines)} repeated lines")
-        
-        # Check for proper formatting (for step-by-step questions)
+
         if result['category'] == 'mathematical_reasoning':
             if not any(char.isdigit() for char in response_text):
                 result['issues'].append("No calculations or numbers found in mathematical response")
-        
-        # Check for relevant keywords based on category
+
         category_keywords = {
             'technical_explanation': ['quantum', 'classical', 'computing', 'qubit', 'superposition'],
             'emotional_planning': ['stress', 'sleep', 'presentation', 'plan', 'manage'],
@@ -216,7 +195,6 @@ class HelxAITester:
         
         score = 100
         
-        # Deduct points for issues
         for issue in result['issues']:
             if "Server error" in issue:
                 score -= 50
@@ -232,8 +210,7 @@ class HelxAITester:
                 score -= 15
             elif "Missing relevant keywords" in issue:
                 score -= 10
-        
-        # Bonus for good response length
+
         response_text = result['response'].get('response', '')
         word_count = len(response_text.split())
         if word_count > 200:
@@ -277,40 +254,31 @@ class HelxAITester:
             status = "V PASS" if result['score'] >= 70 else "X FAIL"
             print(f"Q{result['question_id']} ({result['category']}): {result['score']}/100 - {status}")
             if result['issues']:
-                for issue in result['issues'][:2]:  # Show first 2 issues
-                    print(f"    • {issue}")
-        
-        # Save results to file
+                for issue in result['issues'][:2]:
+                    print(f"    - {issue}")
+
         with open('test_results.json', 'w') as f:
             json.dump(results, f, indent=2, default=str)
-        
+
         print("\nDetailed results saved to test_results.json")
 
 def main():
     """Main test execution."""
     print("HelxAI Complex Questions Test")
     print("=" * 40)
-    
+
     tester = HelxAITester()
-    
-    # Check server status
     if not tester.check_server_status():
         print("Please start the HelxAI server first using: python app/helx_server.py")
         return
-    
-    # Create conversation
     if not tester.create_conversation():
         print("Failed to create conversation. Exiting.")
         return
-    
-    # Run tests
+
     print("\nStarting complex questions test...")
     results = tester.test_complex_questions()
-    
-    # Generate report
     tester.generate_report(results)
-    
-    # Summary
+
     passed = sum(1 for result in results if result['score'] >= 70)
     total = len(results)
     print(f"\nSUMMARY: {passed}/{total} questions passed (score >= 70)")

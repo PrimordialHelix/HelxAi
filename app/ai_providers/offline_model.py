@@ -101,7 +101,6 @@ def _model_storage_candidates() -> List[Path]:
         current_drive = project_dir.drive
         if current_drive:
             candidates.append(Path(f"{current_drive}\\.ollama\\models"))
-        # Add common alternative drives
         for drive in ["D:", "E:", "F:", "C:"]:
             if drive != current_drive:
                 candidates.append(Path(f"{drive}\\.ollama\\models"))

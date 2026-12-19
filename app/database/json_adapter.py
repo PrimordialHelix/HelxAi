@@ -46,7 +46,6 @@ class JSONDatabaseAdapter(DatabaseInterface):
         self.restrictions_file = self.data_dir / "restrictions.json"
         self.interactions_file = self.data_dir / "interactions.json"
         
-        # In-memory cache for performance
         self._conversations_cache: Dict[str, ConversationRecord] = {}
         self._user_profiles_cache: Dict[str, UserProfileRecord] = {}
         self._restrictions_cache: Dict[str, List[RestrictionRecord]] = {}
@@ -58,14 +57,11 @@ class JSONDatabaseAdapter(DatabaseInterface):
     async def connect(self) -> bool:
         """Establish connection to JSON storage."""
         try:
-            # Create directories if they don't exist
             self.data_dir.mkdir(parents=True, exist_ok=True)
             self.backup_dir.mkdir(parents=True, exist_ok=True)
             
-            # Initialize files if they don't exist
             await self._initialize_files()
             
-            # Load data into cache
             await self._load_data()
             
             self._connected = True
@@ -79,7 +75,6 @@ class JSONDatabaseAdapter(DatabaseInterface):
     async def disconnect(self) -> None:
         """Close JSON database connection."""
         try:
-            # Save cache to files before disconnecting
             await self._save_data()
             self._connected = False
             logger.info("Disconnected from JSON database")
@@ -94,20 +89,16 @@ class JSONDatabaseAdapter(DatabaseInterface):
         try:
             validate_conversation(conversation)
             
-            # Generate ID if not provided
             if not conversation.id:
                 conversation.id = generate_id()
             
-            # Set timestamps
             if not conversation.created_at:
                 conversation.created_at = datetime.now()
             conversation.updated_at = datetime.now()
             
-            # Add to cache
             async with self._lock:
                 self._conversations_cache[conversation.id] = conversation
                 
-                # Save to file
                 await self._save_conversations()
             
             logger.debug(f"Created conversation: {conversation.id}")
@@ -124,11 +115,9 @@ class JSONDatabaseAdapter(DatabaseInterface):
         
         try:
             async with self._lock:
-                # Check cache first
                 if conversation_id in self._conversations_cache:
                     return self._conversations_cache[conversation_id]
                 
-                # Load from file if not in cache
                 await self._load_conversations()
                 return self._conversations_cache.get(conversation_id)
                 
@@ -144,7 +133,6 @@ class JSONDatabaseAdapter(DatabaseInterface):
         try:
             validate_conversation(conversation)
             
-            # Update timestamp
             conversation.updated_at = datetime.now()
             
             async with self._lock:
@@ -183,20 +171,16 @@ class JSONDatabaseAdapter(DatabaseInterface):
         
         try:
             async with self._lock:
-                # Load conversations if not in cache
                 if not self._conversations_cache:
                     await self._load_conversations()
                 
-                # Filter by user_id
                 user_conversations = [
                     conv for conv in self._conversations_cache.values()
                     if conv.user_id == user_id
                 ]
                 
-                # Sort by updated_at descending
                 user_conversations.sort(key=lambda x: x.updated_at, reverse=True)
                 
-                # Apply pagination
                 start_idx = offset
                 end_idx = offset + limit
                 return user_conversations[start_idx:end_idx]
@@ -217,25 +201,21 @@ class JSONDatabaseAdapter(DatabaseInterface):
                 if not self._conversations_cache:
                     await self._load_conversations()
                 
-                # Simple text search in titles and message content
                 results = []
                 for conversation in self._conversations_cache.values():
                     if conversation.user_id != user_id:
                         continue
                     
-                    # Check title
                     if sanitized_query in conversation.title.lower():
                         results.append(conversation)
                         continue
                     
-                    # Check message content
                     if conversation.messages:
                         for message in conversation.messages:
                             if sanitized_query in message.content.lower():
                                 results.append(conversation)
                                 break
                 
-                # Sort by relevance (simple implementation)
                 results.sort(key=lambda x: x.updated_at, reverse=True)
                 return results[:limit]
                 
@@ -259,20 +239,16 @@ class JSONDatabaseAdapter(DatabaseInterface):
                 if not conversation:
                     raise QueryError(f"Conversation {conversation_id} not found")
                 
-                # Generate message ID if not provided
                 if not message.id:
                     message.id = generate_id()
                 
-                # Set timestamp
                 if not message.timestamp:
                     message.timestamp = datetime.now()
                 
-                # Add message to conversation
                 if not conversation.messages:
                     conversation.messages = []
                 conversation.messages.append(message)
                 
-                # Update conversation
                 await self.update_conversation(conversation)
                 
                 return True
@@ -347,11 +323,9 @@ class JSONDatabaseAdapter(DatabaseInterface):
                 if restriction.user_id not in self._restrictions_cache:
                     self._restrictions_cache[restriction.user_id] = []
                 
-                # Generate ID if not provided
                 if not restriction.id:
                     restriction.id = generate_id()
                 
-                # Set timestamp
                 if not restriction.created_at:
                     restriction.created_at = datetime.now()
                 
@@ -372,7 +346,6 @@ class JSONDatabaseAdapter(DatabaseInterface):
         
         try:
             async with self._lock:
-                # Find and remove restriction
                 restriction_found = False
                 for user_id, restrictions in self._restrictions_cache.items():
                     for i, restriction in enumerate(restrictions):
@@ -419,7 +392,6 @@ class JSONDatabaseAdapter(DatabaseInterface):
                 "last_check": datetime.now().isoformat()
             }
     
-    # Private methods for file operations
     
     async def _initialize_files(self):
         """Initialize JSON files if they don't exist."""
@@ -452,14 +424,11 @@ class JSONDatabaseAdapter(DatabaseInterface):
                 with open(self.conversations_file, 'r', encoding='utf-8') as f:
                     data = json.load(f)
                 
-                # Handle both dict and list formats
                 if isinstance(data, dict):
                     for conv_data in data.values():
-                        # Convert timestamps
                         conv_data['created_at'] = parse_timestamp(conv_data['created_at'])
                         conv_data['updated_at'] = parse_timestamp(conv_data['updated_at'])
                         
-                        # Convert messages
                         if 'messages' in conv_data and conv_data['messages']:
                             for msg_data in conv_data['messages']:
                                 msg_data['timestamp'] = parse_timestamp(msg_data['timestamp'])
@@ -468,14 +437,11 @@ class JSONDatabaseAdapter(DatabaseInterface):
                         conversation = ConversationRecord(**conv_data)
                         self._conversations_cache[conversation.id] = conversation
                 elif isinstance(data, list):
-                    # Handle legacy list format
                     for conv_data in data:
                         if 'id' in conv_data:
-                            # Convert timestamps
                             conv_data['created_at'] = parse_timestamp(conv_data['created_at'])
                             conv_data['updated_at'] = parse_timestamp(conv_data['updated_at'])
                             
-                            # Convert messages
                             if 'messages' in conv_data and conv_data['messages']:
                                 for msg_data in conv_data['messages']:
                                     msg_data['timestamp'] = parse_timestamp(msg_data['timestamp'])
@@ -496,17 +462,14 @@ class JSONDatabaseAdapter(DatabaseInterface):
                     data = json.load(f)
                 
                 for profile_data in data.values():
-                    # Convert timestamps
                     if 'last_active' in profile_data and profile_data['last_active']:
                         profile_data['last_active'] = parse_timestamp(profile_data['last_active'])
                     
-                    # Convert restrictions
                     if 'restrictions' in profile_data and profile_data['restrictions']:
                         for res_data in profile_data['restrictions']:
                             res_data['created_at'] = parse_timestamp(res_data['created_at'])
                             res_data['role'] = MessageRole(res_data['role'])
                     
-                    # Convert interactions
                     if 'interaction_history' in profile_data and profile_data['interaction_history']:
                         for int_data in profile_data['interaction_history']:
                             int_data['timestamp'] = parse_timestamp(int_data['timestamp'])
@@ -568,10 +531,8 @@ class JSONDatabaseAdapter(DatabaseInterface):
     async def _save_conversations(self):
         """Save conversations to file."""
         try:
-            # Create backup before saving
             await self._create_backup(self.conversations_file)
             
-            # Convert data for JSON serialization
             data = {}
             for conv_id, conversation in self._conversations_cache.items():
                 conv_data = conversation.__dict__.copy()
@@ -669,10 +630,8 @@ class JSONDatabaseAdapter(DatabaseInterface):
                 backup_path = self.backup_dir / backup_name
                 shutil.copy2(file_path, backup_path)
                 
-                # Keep only last 5 backups
                 backups = list(self.backup_dir.glob(f"{file_path.stem}_*.json"))
                 if len(backups) > 5:
-                    # Sort by modification time and remove oldest
                     backups.sort(key=lambda x: x.stat().st_mtime)
                     for old_backup in backups[:-5]:
                         old_backup.unlink()

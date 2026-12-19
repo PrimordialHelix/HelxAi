@@ -3,15 +3,7 @@ import requests
 
 
 class CloudflareEngine:
-    """Cloudflare Workers AI API wrapper.
-    
-    Cloudflare Workers AI free tier:
-    - Only 10 requests/day (VERY LIMITED)
-    - Should be used only when Groq and OpenRouter are exhausted
-    - Fast response times
-    
-    This should be your last resort before going offline.
-    """
+    """Cloudflare Workers AI API wrapper."""
 
     def __init__(self, account_id=None, api_token=None, model="@cf/meta/llama-2-7b-chat-int8"):
         self.account_id = account_id or os.getenv("CLOUDFLARE_ACCOUNT_ID")
@@ -25,7 +17,6 @@ class CloudflareEngine:
         if not self.available:
             return None, 0
 
-        # Cloudflare format
         messages = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
@@ -51,13 +42,9 @@ class CloudflareEngine:
             response.raise_for_status()
             data = response.json()
             
-            # Cloudflare response format
             result = data.get("result", {})
             text = result.get("response", "")
-            
-            # estimate tokens
             tokens_used = len(prompt.split()) + len(text.split()) + 50
-            
             return text.strip(), tokens_used
 
         except requests.exceptions.RequestException as e:

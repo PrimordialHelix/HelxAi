@@ -9,7 +9,6 @@ from typing import Dict, Optional
 class AutomationAgent:
     """Secure agent for launching approved applications only."""
     
-    # Strict whitelist - NO arbitrary execution
     APP_WHITELIST = {
         'chrome': {'win': 'chrome', 'mac': 'Google Chrome', 'linux': 'google-chrome'},
         'vscode': {'win': 'code', 'mac': 'code', 'linux': 'code'},
@@ -35,11 +34,10 @@ class AutomationAgent:
             return {"success": False, "response": f"'{app_name}' not available on {self.system}."}
         
         try:
-            # Safe Popen - no shell=True
             subprocess.Popen([cmd], shell=False)
             return {
-                "success": True, 
-                "response": f"✅ Launched {app_name} on {self.system}.",
+                "success": True,
+                "response": f"Launched {app_name} on {self.system}.",
                 "action": f"open_{app_name}",
                 "cmd": cmd
             }

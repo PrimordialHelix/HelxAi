@@ -153,11 +153,8 @@ class PersonalityEngine:
         text = str(response).strip()
         lines = [re.sub(r"[ \t]+([,.;!?])", r"\1", line.rstrip()) for line in text.splitlines()]
         normalized = "\n".join(lines)
-        
-        # Improve response formatting for better readability
-        normalized = re.sub(r'\n\s*\n\s*\n+', '\n\n', normalized)  # Remove excessive blank lines
-        normalized = re.sub(r'(?<=[.!?])\s+(?=[A-Z])', ' ', normalized)  # Fix spacing after sentences
-        
+        normalized = re.sub(r'\n\s*\n\s*\n+', '\n\n', normalized)
+        normalized = re.sub(r'(?<=[.!?])\s+(?=[A-Z])', ' ', normalized)
         return normalized
 
     def _needs_support(self, user_input: str, metadata: Dict) -> bool:

@@ -45,10 +45,8 @@ class CloudflareClient:
             text = data.get("result", {}).get("response", "")
             tokens_used = len(prompt.split()) + len(text.split()) + 50
 
-            # Track usage
             self.used_tokens += tokens_used
 
-            # Token safety: limit response length
             if len(text) > 1500:
                 text = text[:1500] + "... [response truncated for token safety]"
 

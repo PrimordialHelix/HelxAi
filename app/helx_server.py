@@ -143,6 +143,9 @@ class HelxHTTPRequestHandler(SimpleHTTPRequestHandler):
 
     def _write_sse_event(self, event_type, payload):
         try:
+            if not getattr(self, "_sse_headers_sent", False):
+                self._send_sse_headers()
+                self._sse_headers_sent = True
             data = json.dumps(payload, ensure_ascii=False)
             if not self._safe_write_bytes(f"event: {event_type}\n".encode("utf-8")):
                 return
@@ -183,15 +186,22 @@ class HelxHTTPRequestHandler(SimpleHTTPRequestHandler):
         }
 
     def _ensure_conversation(self, conversation_id=None, is_private=False):
-        if self.conversation_store and conversation_id:
-            try:
-                existing = self.conversation_store.get_conversation(int(conversation_id))
-                if existing:
-                    existing.setdefault("messages", [])
-                    return existing
-            except (TypeError, ValueError):
-                pass
         if self.conversation_store:
+            existing = None
+            if conversation_id:
+                try:
+                    existing = self.conversation_store.get_conversation(int(conversation_id))
+                except (TypeError, ValueError) as error:
+                    logging.warning("Invalid conversation_id %r: %s", conversation_id, error)
+            if existing:
+                existing.setdefault("messages", [])
+                if existing.get("is_private"):
+                    return existing
+                if is_private:
+                    return self.conversation_store.create_conversation(
+                        title="New Conversation", is_private=True
+                    )
+                return existing
             return self.conversation_store.create_conversation(
                 title="New Conversation", is_private=bool(is_private)
             )
@@ -254,8 +264,8 @@ class HelxHTTPRequestHandler(SimpleHTTPRequestHandler):
                     mode_label = "PrimordialHelx"
                 elif session_mode == "normal":
                     mode_label = "Priti Mode" if session_identity == "Priti" else "HELX"
-            except Exception:
-                pass
+            except Exception as error:
+                logging.warning("Failed to build profile payload: %s", error)
         return {
             "user_label": user_label,
             "mode_label": mode_label,
@@ -378,7 +388,8 @@ class HelxHTTPRequestHandler(SimpleHTTPRequestHandler):
                         or provider_status.get("current_provider")
                         or "HELX-ready"
                     )
-                except Exception:
+                except Exception as error:
+                    logging.warning("Failed to fetch provider status: %s", error)
                     model = self.brain.last_provider or "HELX-ready"
             self._send_json(
                 {
@@ -422,18 +433,18 @@ class HelxHTTPRequestHandler(SimpleHTTPRequestHandler):
                     for item in self.conversation_store.list_conversations()
                 ]
             else:
-                # Mock empty conversations list for testing
                 conversations = []
             self._send_json({"conversations": conversations})
             return
 
         if len(path_parts) == 3 and path_parts[:2] == ["api", "conversations"]:
-            conversation = (
-                self.conversation_store.get_conversation(int(path_parts[2]))
-                if self.conversation_store
-                else None
-            )
-            if not conversation:
+            conversation = None
+            if self.conversation_store:
+                try:
+                    conversation = self.conversation_store.get_conversation(int(path_parts[2]))
+                except (TypeError, ValueError) as error:
+                    logging.warning("Invalid conversation_id in GET %r: %s", path_parts[2], error)
+            if not conversation or conversation.get("is_private"):
                 self._send_json({"error": "Conversation not found"}, status=404)
                 return
             self._send_json({"conversation": conversation})
@@ -508,7 +519,7 @@ class HelxHTTPRequestHandler(SimpleHTTPRequestHandler):
                     self._send_json(result, status=result.get("status", 400))
                     return
 
-                self._write_sse_event("chunk", "⚡ Helx is thinking...")
+                self._write_sse_event("chunk", "Helx is thinking...")
                 response_text = result["response"]
                 chunk_size = 32
                 for index in range(0, len(response_text), chunk_size):
@@ -521,29 +532,22 @@ class HelxHTTPRequestHandler(SimpleHTTPRequestHandler):
                     self._write_sse_event(
                         "error", {"message": "Streaming response failed. Please try again."}
                     )
-                except Exception:
-                    pass
+                except Exception as sse_error:
+                    logging.debug("Failed to send SSE error event: %s", sse_error)
                 logging.exception("streaming_error error=%s", error)
                 traceback.print_exc()
             return
 
         if parsed_path.path == "/api/conversations":
+            if not self.conversation_store:
+                self._send_json({"error": "Conversation store unavailable"}, status=503)
+                return
             data = self._read_json_body()
             title = data.get("title")
-            if self.conversation_store:
-                conversation = self.conversation_store.create_conversation(
-                    title=title, is_private=bool(data.get("is_private", False))
-                )
-                conversation = self._seed_opening_message(conversation)
-            else:
-                # Mock conversation for testing
-                conversation = {
-                    "id": int(time.time() * 1000),
-                    "title": title,
-                    "messages": [],
-                    "is_private": bool(data.get("is_private", False)),
-                    "created_at": time.time(),
-                }
+            conversation = self.conversation_store.create_conversation(
+                title=title, is_private=bool(data.get("is_private", False))
+            )
+            conversation = self._seed_opening_message(conversation)
             self._send_json({"conversation": conversation}, status=201)
             return
 
@@ -566,6 +570,7 @@ class HelxHTTPRequestHandler(SimpleHTTPRequestHandler):
                 results = search_google(query)
                 self._send_json({"query": query, "results": results})
             except Exception as error:
+                logging.exception("google_search_error error=%s", error)
                 self._send_json({"query": query, "results": [], "error": str(error)}, status=500)
             return
 
@@ -585,6 +590,9 @@ class HelxHTTPRequestHandler(SimpleHTTPRequestHandler):
             and path_parts[:2] == ["api", "conversations"]
             and path_parts[3] == "rename"
         ):
+            if not self.conversation_store:
+                self._send_json({"error": "Conversation store unavailable"}, status=503)
+                return
             data = self._read_json_body()
             renamed = self.conversation_store.rename_conversation(
                 int(path_parts[2]), data.get("title", "")
@@ -771,7 +779,8 @@ class HelxHTTPRequestHandler(SimpleHTTPRequestHandler):
     def get_usage_stats(self):
         try:
             return self.usage_tracker.get_usage_stats()
-        except Exception:
+        except Exception as error:
+            logging.warning("Failed to get usage stats: %s", error)
             return {"error": "Usage stats are temporarily unavailable."}
 
 

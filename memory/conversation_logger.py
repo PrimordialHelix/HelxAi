@@ -1,7 +1,10 @@
 import json
+import logging
 import time
 from pathlib import Path
 from typing import Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 
 class ConversationLogger:
@@ -16,15 +19,24 @@ class ConversationLogger:
     def _load(self) -> List[Dict[str, object]]:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            return data if isinstance(data, list) else []
-        except (FileNotFoundError, json.JSONDecodeError, OSError):
+            if isinstance(data, list):
+                return data
+            logger.warning(
+                "Conversation log %s does not contain a JSON list; starting empty.",
+                self.path,
+            )
+            return []
+        except FileNotFoundError:
+            return []
+        except (json.JSONDecodeError, OSError) as error:
+            logger.error("Failed to load conversation log from %s: %s", self.path, error)
             return []
 
     def _save(self) -> None:
         try:
             self.path.write_text(json.dumps(self.conversations[-500:], indent=2), encoding="utf-8")
-        except OSError:
-            return
+        except OSError as error:
+            logger.error("Failed to save conversation log to %s: %s", self.path, error)
 
     def log(self, user_message: str, assistant_response: str, provider: str = "unknown", tokens_used: int = 0) -> Dict[str, object]:
         entry = {

@@ -49,12 +49,17 @@ def api_server():
 
 
 def test_memory_store_recall(tmp_path):
-    store = ConversationStore(tmp_path / "conversations.json")
+    shared_path = tmp_path / "conversations.json"
+    private_path = tmp_path / "private_conversations.json"
+    store = ConversationStore(shared_path, private_path=private_path)
     conversation = store.create_conversation("Test", is_private=True)
     user, ai = store.append_turn(conversation["id"], "private note", "private reply")
     assert user["content"] == "private note"
     assert ai["content"] == "private reply"
     assert store.get_conversation(conversation["id"])["is_private"] is True
+    assert store.list_conversations() == []
+    assert not shared_path.exists() or "private note" not in shared_path.read_text(encoding="utf-8")
+    assert "private note" in private_path.read_text(encoding="utf-8")
 
 
 def test_private_mode_isolation():

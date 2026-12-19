@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""
-Database abstraction layer for HelxAI.
-
-This module defines the abstract base classes and interfaces for database operations,
-enabling support for multiple database backends while maintaining a consistent API.
-"""
+"""Database interfaces and record types for HelxAI."""
 
 from abc import ABC, abstractmethod
 from typing import List, Dict, Optional, Any, Literal
@@ -12,7 +7,6 @@ from datetime import datetime
 from dataclasses import dataclass
 from enum import Enum
 
-# Type definitions
 DatabaseType = Literal["json", "sqlite", "postgresql", "mongodb", "redis", "chromadb"]
 StorageMode = Literal["file", "memory", "hybrid"]
 MigrationStrategy = Literal["online", "offline", "incremental"]
@@ -106,12 +100,6 @@ class SearchResult:
 
 
 class DatabaseInterface(ABC):
-    """
-    Abstract base class for database operations.
-    
-    All database adapters must implement this interface to ensure consistency
-    across different database backends.
-    """
     
     @abstractmethod
     async def connect(self) -> bool:
@@ -195,11 +183,6 @@ class DatabaseInterface(ABC):
 
 
 class VectorDatabaseInterface(ABC):
-    """
-    Abstract base class for vector database operations.
-    
-    Used for semantic search and embedding storage.
-    """
     
     @abstractmethod
     async def connect(self) -> bool:
@@ -238,11 +221,6 @@ class VectorDatabaseInterface(ABC):
 
 
 class CacheInterface(ABC):
-    """
-    Abstract base class for caching operations.
-    
-    Provides caching layer for frequently accessed data.
-    """
     
     @abstractmethod
     async def connect(self) -> bool:
@@ -281,9 +259,6 @@ class CacheInterface(ABC):
 
 
 class MigrationInterface(ABC):
-    """
-    Abstract base class for database migration operations.
-    """
     
     @abstractmethod
     async def plan_migration(self, source_config: Dict[str, Any], target_config: Dict[str, Any]) -> MigrationRecord:
@@ -312,9 +287,6 @@ class MigrationInterface(ABC):
 
 
 class TransferInterface(ABC):
-    """
-    Abstract base class for data transfer operations.
-    """
     
     @abstractmethod
     async def backup(self, backup_path: str, compression: bool = True, encryption: bool = False) -> bool:
@@ -390,7 +362,6 @@ class ValidationError(DatabaseError):
     pass
 
 
-# Utility functions for database operations
 def generate_id() -> str:
     """Generate a unique ID for database records."""
     import uuid
@@ -421,7 +392,6 @@ def validate_user_profile(profile: UserProfileRecord) -> bool:
 
 def sanitize_query(query: str) -> str:
     """Sanitize search query to prevent injection attacks."""
-    # Remove potentially dangerous characters
     dangerous_chars = ["'", '"', ";", "--", "/*", "*/", "xp_", "sp_"]
     for char in dangerous_chars:
         query = query.replace(char, "")
@@ -436,12 +406,9 @@ def format_timestamp(timestamp: datetime) -> str:
 def parse_timestamp(timestamp_str: str) -> datetime:
     """Parse timestamp from database storage."""
     try:
-        # Try ISO format first
         return datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
     except ValueError:
-        # Fallback to basic parsing
         import re
-        # Remove timezone info if present for basic parsing
         timestamp_str = re.sub(r'[+-]\d{2}:\d{2}$', '', timestamp_str)
         try:
             return datetime.strptime(timestamp_str, '%Y-%m-%dT%H:%M:%S.%f')

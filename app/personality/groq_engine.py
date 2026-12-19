@@ -3,15 +3,7 @@ import requests
 
 
 class GroqEngine:
-    """Groq API wrapper for offline-to-online fallback.
-    
-    Groq is the primary provider due to:
-    - Fast response times (sub-second)
-    - High request rate limits (~30 req/min)
-    - Essentially unlimited daily requests for free tier
-    
-    Free tier: Groq is free with API key (rate-limited but generous)
-    """
+    """Groq chat completions API wrapper."""
 
     def __init__(self, api_key=None, model="mixtral-8x7b-32768"):
         self.api_key = api_key or os.getenv("GROQ_API_KEY")
@@ -52,9 +44,7 @@ class GroqEngine:
             data = response.json()
             text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
             
-            # estimate tokens (rough: ~4 chars per token)
-            tokens_used = len(prompt.split()) + len(text.split()) + 50  # rough estimate
-            
+            tokens_used = len(prompt.split()) + len(text.split()) + 50
             return text.strip(), tokens_used
 
         except requests.exceptions.RequestException as e:

@@ -27,13 +27,11 @@ class FeedbackHandler:
         """Process user feedback and update preferences accordingly."""
         text = (user_input or "").lower().strip()
         
-        # Handle response length preferences
         if any(phrase in text for phrase in ["give shorter answers", "keep it short", "be concise", "short answers"]):
             self.preferences["response_length"] = "short"
             self._save_preferences()
             return "Understood. I'll keep responses shorter."
-        
-        # Only respond to direct commands, not questions containing these phrases
+
         if any(text.startswith(phrase) for phrase in ["be more detailed", "explain in detail", "more detail"]) or \
            any(text.startswith(phrase) for phrase in ["step by step", "please explain step by step", "can you explain step by step"]):
             self.preferences["response_length"] = "detailed"
@@ -45,7 +43,6 @@ class FeedbackHandler:
             self._save_preferences()
             return "Understood. I'll keep responses at a normal length."
         
-        # Handle tone preferences
         if "set tone to caring" in text or "be more caring" in text or "be caring" in text:
             self.preferences["tone"] = "caring"
             self._save_preferences()
@@ -66,7 +63,6 @@ class FeedbackHandler:
             self._save_preferences()
             return "Understood. I'll use a more direct tone."
         
-        # Handle explanation style preferences
         if text.startswith("explain things step by step") or text.startswith("please explain step by step") or text.startswith("can you explain step by step"):
             self.preferences["explanation_style"] = "step-by-step"
             self._save_preferences()
@@ -82,7 +78,6 @@ class FeedbackHandler:
             self._save_preferences()
             return "Understood. I'll provide detailed explanations."
         
-        # Handle presence preferences
         if "be more supportive" in text or "be supportive" in text:
             self.preferences["presence"] = "supportive"
             self._save_preferences()
@@ -93,7 +88,6 @@ class FeedbackHandler:
             self._save_preferences()
             return "Understood. I'll be more practical."
         
-        # Handle verbosity preferences
         if "be less verbose" in text or "less verbose" in text:
             self.preferences["verbosity"] = 0.3
             self._save_preferences()
@@ -104,11 +98,10 @@ class FeedbackHandler:
             self._save_preferences()
             return "Understood. I'll be more verbose."
         
-        # Handle custom presence
         presence_match = re.search(r'be (.+?)(?:,?\s*and|$)', text)
         if presence_match and any(word in text for word in ["presence", "be", "act", "behave"]):
             custom_presence = presence_match.group(1).strip()
-            if len(custom_presence) > 5:  # Avoid very short or incomplete matches
+            if len(custom_presence) > 5:
                 self.preferences["presence"] = custom_presence
                 self._save_preferences()
                 return f"Understood. I'll adjust my presence to be {custom_presence}."

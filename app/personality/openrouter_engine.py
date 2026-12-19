@@ -3,15 +3,7 @@ import requests
 
 
 class OpenRouterEngine:
-    """OpenRouter API wrapper for cost-aware multi-model routing.
-    
-    OpenRouter aggregates many models with a unified free tier:
-    - ~7.5M tokens/day free tier
-    - Access to diverse model architectures
-    - Transparent pricing per model
-    
-    Free tier models: Allows free tier requests within token budget
-    """
+    """OpenRouter chat completions API wrapper."""
 
     def __init__(self, api_key=None, model="meta-llama/llama-2-7b-chat"):
         self.api_key = api_key or os.getenv("OPENROUTER_API_KEY")
@@ -54,10 +46,8 @@ class OpenRouterEngine:
             data = response.json()
             text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
             
-            # OpenRouter returns usage info
             usage = data.get("usage", {})
             tokens_used = usage.get("total_tokens", len(prompt.split()) + len(text.split()) + 50)
-            
             return text.strip(), tokens_used
 
         except requests.exceptions.RequestException as e:

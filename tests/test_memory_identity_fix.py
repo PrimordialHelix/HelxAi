@@ -100,23 +100,19 @@ class MemoryIdentityTester:
         print("TESTING MEMORY RETRIEVAL")
         print("="*60)
         
-        # Send a test message about exams
         test_message = "I'm feeling overwhelmed because my exam is tomorrow and I have not finished revising. Help me make a plan."
-        
+
         print(f"Sending test message: {test_message}")
         response = self.send_message(test_message)
-        
+
         if "error" in response:
             print(f"[ERR] Failed to send message: {response['error']}")
             return False
-        
+
         print("[OK] Message sent successfully")
         print(f"Response preview: {response.get('response', '')[:100]}...")
-        
-        # Check if the response mentions recent context or shows awareness of recent conversations
+
         response_text = response.get('response', '').lower()
-        
-        # Look for signs that the system is using recent context
         recent_context_indicators = [
             "recent", "last", "today", "tomorrow", "recently", "lately"
         ]
@@ -136,19 +132,16 @@ class MemoryIdentityTester:
         print("TESTING EXAM CONTEXT DETECTION")
         print("="*60)
         
-        # Send an exam-related message
         exam_message = "My exam is tomorrow and I'm really stressed about it. What should I do?"
-        
+
         print(f"Sending exam message: {exam_message}")
         response = self.send_message(exam_message)
-        
+
         if "error" in response:
             print(f"[ERR] Failed to send message: {response['error']}")
             return False
-        
+
         print("[OK] Exam message sent successfully")
-        
-        # Check if the response shows proper exam context awareness
         response_text = response.get('response', '').lower()
         
         exam_context_indicators = [
@@ -193,7 +186,6 @@ class MemoryIdentityTester:
                 print(f"[ERR] {test_name} failed with exception: {e}")
                 results.append((test_name, False))
         
-        # Summary
         print("\n" + "="*60)
         print("TEST SUMMARY")
         print("="*60)

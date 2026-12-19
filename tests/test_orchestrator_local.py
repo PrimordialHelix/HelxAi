@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for Alfred's new orchestration layer."""
+"""Unit tests for the Helx orchestration layer."""
 
 from __future__ import annotations
 

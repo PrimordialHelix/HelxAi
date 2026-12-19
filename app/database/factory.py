@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""
-Database factory for HelxAI.
-
-This module provides a factory pattern for creating and managing different
-database adapters based on configuration.
-"""
+"""Database factory for HelxAI."""
 
 import asyncio
 import importlib
@@ -20,25 +15,13 @@ logger = logging.getLogger(__name__)
 
 
 class DatabaseFactory:
-    """
-    Factory for creating database adapters.
-    
-    Manages database adapter creation, configuration, and lifecycle.
-    """
-    
+    """Creates and caches database adapters from configuration."""
+
     def __init__(self, config_path: str = "config/database_config.json"):
-        """
-        Initialize database factory.
-        
-        Args:
-            config_path: Path to database configuration file
-        """
         self.config_path = Path(config_path)
         self.config: Dict[str, Any] = {}
         self.adapters: Dict[str, DatabaseInterface] = {}
         self._lock = asyncio.Lock()
-        
-        # Load configuration
         self._load_config()
     
     def _load_config(self):
@@ -80,56 +63,37 @@ class DatabaseFactory:
         logger.info("Using default database configuration")
     
     async def get_adapter(self, db_type: Optional[DatabaseType] = None) -> DatabaseInterface:
-        """
-        Get or create a database adapter.
-        
-        Args:
-            db_type: Type of database adapter to get (optional)
-        
-        Returns:
-            DatabaseInterface instance
-        """
-        # Use default type if not specified
+        """Get or create a database adapter."""
         if db_type is None:
             db_type = self.config.get("database", {}).get("default_type", "json")
-        
-        # Return existing adapter if available
+
         if db_type in self.adapters:
             return self.adapters[db_type]
-        
-        # Create new adapter
+
         async with self._lock:
             if db_type in self.adapters:
                 return self.adapters[db_type]
-            
+
             adapter = await self._create_adapter(db_type)
             self.adapters[db_type] = adapter
-            
             logger.info(f"Created database adapter: {db_type}")
             return adapter
-    
+
     async def _create_adapter(self, db_type: DatabaseType) -> DatabaseInterface:
         """Create a new database adapter instance."""
         try:
-            # Get adapter configuration
             db_config = self.config.get("database", {}).get("types", {}).get(db_type)
             if not db_config:
                 raise DatabaseError(f"Database type '{db_type}' not configured")
-            
-            # Import adapter class
+
             adapter_path = db_config["adapter"]
             module_path, class_name = adapter_path.rsplit(".", 1)
-            
             module = importlib.import_module(module_path)
             adapter_class = getattr(module, class_name)
-            
-            # Create adapter instance
+
             adapter_config = db_config.get("config", {})
             adapter = adapter_class(**adapter_config)
-            
-            # Connect to database
             await adapter.connect()
-            
             return adapter
             
         except Exception as e:
@@ -142,43 +106,28 @@ class DatabaseFactory:
         return await self.get_adapter(default_type)
     
     async def migrate_database(self, source_type: DatabaseType, target_type: DatabaseType) -> bool:
-        """
-        Migrate data from one database type to another.
-        
-        Args:
-            source_type: Source database type
-            target_type: Target database type
-        
-        Returns:
-            True if migration successful, False otherwise
-        """
+        """Migrate data from source_type to target_type."""
         try:
-            # Get adapters
             source_adapter = await self.get_adapter(source_type)
             target_adapter = await self.get_adapter(target_type)
-            
-            # Get all conversations from source
             logger.info(f"Starting migration from {source_type} to {target_type}")
-            
+
             # Adapters do not expose a user list, so check the known user IDs.
             users = ['user', 'primordialhelx', 'default', 'system', '']
             migrated_count = 0
-            
-            # User profiles
+
             for user_id in users:
                 profile = await source_adapter.get_user_profile(user_id)
                 if profile:
                     await target_adapter.update_user_profile(profile)
                     migrated_count += 1
-            
-            # Conversations
+
             for user_id in users:
                 convs = await source_adapter.list_conversations(user_id)
                 for conv in convs:
                     await target_adapter.update_conversation(conv)
                     migrated_count += 1
-            
-            # Restrictions
+
             for user_id in users:
                 restrictions = await source_adapter.get_restrictions(user_id)
                 for r in restrictions:
@@ -229,113 +178,66 @@ class DatabaseFactory:
         return self.config.get("database", {}).get("default_type", "json")
     
     def set_default_type(self, db_type: DatabaseType) -> bool:
-        """
-        Set the default database type.
-        
-        Args:
-            db_type: New default database type
-        
-        Returns:
-            True if successful, False otherwise
-        """
+        """Set and persist the default database type."""
         try:
             if db_type not in self.get_available_types():
                 raise DatabaseError(f"Database type '{db_type}' not available")
-            
+
             self.config["database"]["default_type"] = db_type
-            
-            # Save configuration
             with open(self.config_path, 'w', encoding='utf-8') as f:
                 json.dump(self.config, f, indent=2, ensure_ascii=False)
-            
+
             logger.info(f"Set default database type to: {db_type}")
             return True
-            
         except Exception as e:
             logger.error(f"Failed to set default database type: {e}")
             return False
-    
+
     def add_database_type(self, db_type: str, adapter_path: str, config: Dict[str, Any]) -> bool:
-        """
-        Add a new database type to the configuration.
-        
-        Args:
-            db_type: Name of the database type
-            adapter_path: Full path to the adapter class
-            config: Configuration for the adapter
-        
-        Returns:
-            True if successful, False otherwise
-        """
+        """Register a new database type in the configuration."""
         try:
             if "database" not in self.config:
                 self.config["database"] = {}
             if "types" not in self.config["database"]:
                 self.config["database"]["types"] = {}
-            
+
             self.config["database"]["types"][db_type] = {
                 "adapter": adapter_path,
                 "config": config
             }
-            
-            # Save configuration
             with open(self.config_path, 'w', encoding='utf-8') as f:
                 json.dump(self.config, f, indent=2, ensure_ascii=False)
-            
+
             logger.info(f"Added database type: {db_type}")
             return True
-            
         except Exception as e:
             logger.error(f"Failed to add database type {db_type}: {e}")
             return False
-    
+
     def remove_database_type(self, db_type: str) -> bool:
-        """
-        Remove a database type from the configuration.
-        
-        Args:
-            db_type: Name of the database type to remove
-        
-        Returns:
-            True if successful, False otherwise
-        """
+        """Remove a database type from the configuration."""
         try:
             if db_type in self.config.get("database", {}).get("types", {}):
                 del self.config["database"]["types"][db_type]
-                
-                # Save configuration
                 with open(self.config_path, 'w', encoding='utf-8') as f:
                     json.dump(self.config, f, indent=2, ensure_ascii=False)
-                
-                # Remove adapter if it exists
                 if db_type in self.adapters:
                     del self.adapters[db_type]
-                
                 logger.info(f"Removed database type: {db_type}")
                 return True
             else:
                 logger.warning(f"Database type {db_type} not found")
                 return False
-                
         except Exception as e:
             logger.error(f"Failed to remove database type {db_type}: {e}")
             return False
 
 
-# Global database factory instance
 _db_factory: Optional[DatabaseFactory] = None
 
 
 def get_database_factory(config_path: str = "config/database_config.json") -> DatabaseFactory:
-    """
-    Get the global database factory instance.
-    
-    Args:
-        config_path: Path to database configuration file
-    
-    Returns:
-        DatabaseFactory instance
-    """
+    """Get the global database factory instance."""
     global _db_factory
     if _db_factory is None:
         _db_factory = DatabaseFactory(config_path)
@@ -343,25 +245,12 @@ def get_database_factory(config_path: str = "config/database_config.json") -> Da
 
 
 async def get_default_database() -> DatabaseInterface:
-    """
-    Get the default database adapter.
-    
-    Returns:
-        DatabaseInterface instance
-    """
+    """Get the default database adapter."""
     factory = get_database_factory()
     return await factory.get_default_adapter()
 
 
 async def get_database(db_type: DatabaseType) -> DatabaseInterface:
-    """
-    Get a specific database adapter.
-    
-    Args:
-        db_type: Type of database adapter to get
-    
-    Returns:
-        DatabaseInterface instance
-    """
+    """Get a specific database adapter."""
     factory = get_database_factory()
     return await factory.get_adapter(db_type)

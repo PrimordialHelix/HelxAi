@@ -645,13 +645,11 @@ class BrainRouter:
         recent_context = self._build_short_term_messages()[-2:] if relevant_memory else []
         lower_input = user_input.lower()
 
-        # Priority 1: Memory match
         if relevant_memory:
             top_mem = relevant_memory[0]
             mem_user = top_mem.get("user", "")[:60]
             return f"This connects to your earlier note about {mem_user}. What's the next piece?"
 
-        # Priority 2: Emotion-aware
         if emotion in {"sad", "lonely"}:
             return "That feeling can sit heavy. From what I remember, this might tie to recent stress. Want to unpack one part?"
         if "exam" in lower_input and "end" in lower_input:
@@ -659,7 +657,6 @@ class BrainRouter:
         if "weather" in lower_input or "wether" in lower_input:
             return "No live weather access now, but Delhi's usually warm—check an app. How's that connecting to your day?"
 
-        # Priority 3: Recent context
         if recent_context:
             last_user = recent_context[-1].get("content", "")[:40]
             return f"Building on '{last_user}'... clear next step?"
@@ -1125,7 +1122,6 @@ class BrainRouter:
         text = (user_input or "").strip()
         lower = text.lower()
 
-        # Direct feedback commands
         feedback_commands = [
             "give shorter answers",
             "keep it short",
@@ -1163,9 +1159,7 @@ class BrainRouter:
             "be practical",
         ]
 
-        # Check if it's a direct command (not a question)
         if any(cmd in lower for cmd in feedback_commands):
-            # Make sure it's not a question about the topic
             if not lower.endswith("?") and not any(
                 q_word in lower for q_word in ["what", "how", "why", "when", "where", "who"]
             ):
@@ -1227,13 +1221,6 @@ class BrainRouter:
         private_mode: bool = False,
         force_web_search: bool = False,
     ):
-        # TEMP DISABLED IDENTITY GATE FOR DEBUG
-        # identity_gate = self._ensure_identity(user_input)
-        # if identity_gate:
-        #     if identity_gate == self._identity_prompt():
-        #         return identity_gate
-        #     return self._finalize_response(user_input, identity_gate, "identity", should_log=not private_mode, store_memory=False)
-
         self.last_intent = self.intent_detector.detect(user_input)
         banned_topic = ""
         if not private_mode:
@@ -1263,7 +1250,6 @@ class BrainRouter:
         if old_context_reply:
             return self._finalize_response(user_input, old_context_reply, "memory", should_log=True)
 
-        # Automatic web search routing
         if not private_mode and (force_web_search or self.needs_web_search(user_input)):
             self._safe_console_log(
                 f"[HELX ROUTER] Automatically routing to web search: '{user_input[:60]}...'"
@@ -1271,7 +1257,6 @@ class BrainRouter:
             search_reply = self.web_search_handler(user_input)
             return self._finalize_response(user_input, search_reply, "web_search", should_log=True)
 
-        # Process user feedback for preference learning - only for actual feedback commands
         if not private_mode and self._is_feedback_command(user_input):
             feedback_reply = self.feedback_handler.process_feedback(user_input)
             if feedback_reply:
@@ -1304,16 +1289,12 @@ class BrainRouter:
             )
 
         if self.current_mode == "normal":
-            # Check for task management - route to PlannerMode
             if self._is_task_command(user_input):
                 reply = self.planner.respond(user_input) or "What would you like to plan?"
                 return self._finalize_response(
                     user_input, reply, "planner", should_log=not private_mode
                 )
 
-            # HELX agent pipeline:
-            # User Input -> Emotion Detection -> Memory Retrieval -> Context Builder
-            # -> AI Model -> Response Generator -> Memory Storage
             reply, provider = self._run_agent_pipeline(
                 user_input, conversation_history, private_mode=private_mode
             )
@@ -1338,7 +1319,6 @@ class BrainRouter:
                     user_input, reply, "system", should_log=not private_mode
                 )
 
-            # Fallback to NormalMode with REAL AI usage
             try:
                 reply = self.normal.respond(user_input, model_router=self.model_router)
                 return self._finalize_response(
@@ -1384,7 +1364,6 @@ class BrainRouter:
         """Check if user is expressing emotions"""
         text = (user_input or "").strip().lower()
 
-        # Check for emotional keywords
         emotional_keywords = [
             "lonely",
             "sad",
@@ -1414,7 +1393,6 @@ class BrainRouter:
         if any(keyword in text for keyword in emotional_keywords):
             return True
 
-        # Check for emotional phrases
         emotional_phrases = [
             "i feel",
             "i'm feeling",
@@ -1442,14 +1420,13 @@ class BrainRouter:
     def _is_recent_message(self, message):
         """Check if message is from recent time window (72 hours)"""
         try:
-            # Check if message has timestamp and is within 72 hours
             timestamp = message.get("timestamp")
             if timestamp:
                 age_hours = self.memory_manager._age_hours(timestamp)
                 return age_hours <= 72
-            return True  # If no timestamp, assume recent
+            return True
         except Exception:
-            return True  # If error, assume recent
+            return True
 
     def _is_task_command(self, user_input):
         """Check if user is giving a task command"""
@@ -1550,7 +1527,6 @@ class BrainRouter:
                     "For the most accurate real-time information, you might want to check a dedicated search engine."
                 )
 
-            # Build augmented prompt with search results
             context = "\n".join([f"- {result}" for result in results[:5]])
 
             system_prompt = (
@@ -1562,7 +1538,6 @@ class BrainRouter:
 
             prompt = f"{system_prompt}\n\nSearch Results:\n{context}\n\nUser Question: {query}"
 
-            # Use model router with search-augmented prompt
             response, provider, tokens_used = self.model_router.generate(
                 prompt=prompt, system_prompt=system_prompt, log_response=True
             )
@@ -1570,7 +1545,6 @@ class BrainRouter:
             clean_response = (response or "").strip()
 
             if not clean_response or clean_response.lower().startswith("i'm sorry"):
-                # Fallback to direct results presentation
                 fallback = "Here's what I found:\n" + "\n".join(
                     [f"- {result}" for result in results[:5]]
                 )
