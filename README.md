@@ -14,14 +14,14 @@ providers.
 
 ## Run
 
-Create and activate a virtual environment, then install the runtime
+Create and activate a virtual environment, then install the package or runtime
 dependencies:
 
 ```sh
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
-python main.py 8080
+python -m pip install -e .
+helxai 8080
 ```
 
 On Windows PowerShell:
@@ -29,12 +29,12 @@ On Windows PowerShell:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python main.py 8080
+python -m pip install -e .
+helxai 8080
 ```
 
-Open `http://localhost:8080`. The `launch.bat` and `launch.sh` scripts also
-start the server on port 8080.
+You can also run directly with `python main.py 8080`, or use `launch.bat` and
+`launch.sh`. Open `http://localhost:8080` in your browser.
 
 ## Configuration
 
@@ -56,21 +56,28 @@ python -m pip install -r requirements-optional.txt
 
 ## Main areas
 
-- `main.py`: starts the local server.
-- `app/helx_server.py`: serves the web UI and HTTP API.
+- `main.py`: CLI and local server entrypoint.
+- `app/helx_server.py`: HTTP server lifecycle and chat orchestration.
+- `app/server_routes.py`: HTTP route handlers for UI assets, chat, streaming,
+  conversations, voice, and tools.
+- `app/server_helpers.py`: JSON, SSE, CORS, and payload validation helpers.
 - `app/orchestrator/`: request routing and local actions.
-- `app/brain/`: agent coordination, planning, and model routing.
+- `app/brain/`: `router.py`, `command_handlers.py`, `context_builder.py`,
+  `identity_controls.py`, agents, and `model_router.py`.
 - `app/ai_providers/`: hosted and local provider clients.
 - `app/tools/`: web search and other tools.
 - `memory/`: conversation and user-memory storage.
+- `speech/`: text-to-speech and speech-to-text wrappers.
+- `evaluator/`: live model evaluation and scoring scripts.
 - `ui/reconstructed/`: web interface assets.
-- `tests/`: offline unit tests.
+- `tests/`: automated offline pytest suites.
+- `scripts/`: manual smoke checks, setup verification, and benchmarks.
 
 ## HTTP API
 
 The server exposes status, chat, streaming chat, conversation management,
-web-search, and whitelisted local-action endpoints. The conversation and tool
-routes are handled by `app/helx_server.py`.
+voice, web-search, and whitelisted local-action endpoints. Routes are
+dispatched in `app/server_routes.py` and served by `app/helx_server.py`.
 
 ## Checks
 
@@ -78,13 +85,13 @@ Install development dependencies and run the test suite and linter:
 
 ```sh
 python -m pip install -r requirements-dev.txt
-python -m pytest -q
-ruff check app memory tests
+python -m pytest -v
+ruff check app memory tests speech evaluator main.py launcher.py
 ```
 
-The desktop sidecar can be built with the steps in
-[DESKTOP_BUILD.md](DESKTOP_BUILD.md). The Tauri packaging configuration is not
-complete in this repository.
+Manual live checks live in `scripts/` (`scripts/setup_check.py`,
+`scripts/test_runtime_api_smoke.py`, `scripts/test_complex_questions.py`) and
+are separate from the offline pytest suite.
 
 ## Contributing and license
 

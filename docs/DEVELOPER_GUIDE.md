@@ -12,6 +12,7 @@ environment and install the development requirements:
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
+python -m pip install --no-deps -e .
 ```
 
 In Windows PowerShell, activate the environment with
@@ -19,6 +20,12 @@ In Windows PowerShell, activate the environment with
 
 Copy `.env.example` to `.env` and configure only the providers or tools you
 intend to use. Start the server with:
+
+```sh
+helxai 8080
+```
+
+or:
 
 ```sh
 python main.py 8080
@@ -29,13 +36,14 @@ The server serves the UI at `http://localhost:8080`. `launch.bat` and
 
 ## Request flow
 
-1. `main.py` adds the application directory to the import path and starts
+1. `main.py` adds the application directory to the import path and calls
    `app/helx_server.py`.
-2. The HTTP server serves `ui/reconstructed/` and handles chat, conversation,
-   status, and tool requests.
-3. Chat requests pass through `app/orchestrator/` and into `app/brain/`.
-4. The brain coordinates its agents and routes model requests through
-   `app/brain/model_router.py`.
+2. `app/server_routes.py` serves `ui/reconstructed/` and dispatches chat,
+   streaming, conversation, status, voice, and tool requests, backed by helpers
+   in `app/server_helpers.py`.
+3. Chat requests pass through `app/orchestrator/` and into `app/brain/router.py`.
+4. `BrainRouter` combines `identity_controls.py`, `context_builder.py`, and
+   `command_handlers.py` with the agent manager and `app/brain/model_router.py`.
 5. Conversation and user memory use the top-level `memory/` package.
 
 The model router supports Groq, OpenRouter, Cloudflare, and Ollama. External
@@ -44,28 +52,37 @@ the configured Serper and Brave APIs before its HTML fallback.
 
 ## Code layout
 
-- `app/helx_server.py`: HTTP server and API handlers.
+- `app/helx_server.py`: HTTP server lifecycle and chat orchestration.
+- `app/server_routes.py`: HTTP GET, POST, PUT, DELETE, and OPTIONS handlers.
+- `app/server_helpers.py`: JSON, SSE, CORS, status, and body parsing helpers.
 - `app/orchestrator/`: request routing and local actions.
-- `app/brain/`: request analysis, agent coordination, planning, and model
-  routing.
+- `app/brain/`: `router.py`, `command_handlers.py`, `context_builder.py`,
+  `identity_controls.py`, agent coordination, planning, and model routing.
 - `app/ai_providers/`: provider clients.
 - `app/tools/`: web search and related tools.
 - `app/database/`: JSON and SQLite adapters and database selection.
 - `memory/`: conversation and user-memory stores.
+- `speech/`: text-to-speech and speech-to-text modules.
+- `evaluator/`: live prompt generation, judging, and scoring utilities.
 - `ui/reconstructed/`: browser interface assets.
-- `tests/`: unit tests, including tests that mock network and provider calls.
+- `tests/`: automated offline pytest suites.
+- `scripts/`: manual smoke scripts (`scripts/setup_check.py`,
+  `scripts/test_runtime_api_smoke.py`, `scripts/test_complex_questions.py`).
 
 ## API routes
 
-The HTTP handler in `app/helx_server.py` provides:
+`app/server_routes.py` provides:
 
 - `GET /api/status`
+- `GET /api/usage`
+- `GET /api/voice/status`
 - `POST /api/chat`
 - `POST /api/chat/stream`
-- Conversation list, create, read, and delete routes under
+- Conversation list, create, read, rename, and delete routes under
   `/api/conversations`
 - `GET /api/orchestrator/status`
 - `GET /api/avatar/state`
+- `POST /api/tts` and `POST /api/stt`
 - `POST /api/tools/google-search`
 - `POST /api/tools/local-action`
 
@@ -84,18 +101,11 @@ Install the development dependencies with `python -m pip install -r
 requirements-dev.txt`, then run:
 
 ```sh
-python -m pytest -q
-ruff check app memory tests
+python -m pytest -v
+ruff check app memory tests speech evaluator main.py launcher.py
 ```
 
-The evaluator entry point is `test_complex.py`. It makes model requests and
-should be run only when the required provider configuration is available; it
-is separate from the offline pytest suite.
-
-## Desktop packaging status
-
-The repository includes a PyInstaller sidecar specification and a script to
-build the Python backend executable. See [DESKTOP_BUILD.md](../DESKTOP_BUILD.md)
-for the current steps. The Tauri project is incomplete: its package manifest
-and Tauri configuration are absent, so a complete desktop application build
-is not currently available from this checkout.
+Manual live checks in `scripts/` (`scripts/setup_check.py`,
+`scripts/test_runtime_api_smoke.py`, and `scripts/test_complex_questions.py`)
+require a running server or live provider credentials and are separate from the
+offline pytest suite.
