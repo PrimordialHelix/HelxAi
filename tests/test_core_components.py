@@ -92,6 +92,14 @@ def test_sqlite_database_adapter_crud(tmp_path):
         adapter = SQLiteDatabaseAdapter(db_path=str(tmp_path / "test.db"))
         assert await adapter.connect() is True
 
+        profile = UserProfileRecord(
+            user_id="user-1",
+            preferences={"theme": "dark"},
+            restrictions=[],
+            interaction_history=[],
+        )
+        assert await adapter.update_user_profile(profile) is True
+
         now = datetime.now()
         conv = ConversationRecord(
             id="conv-sql-1",
