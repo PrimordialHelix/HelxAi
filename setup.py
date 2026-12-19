@@ -1,12 +1,14 @@
+import os
+
 from setuptools import Extension, setup
 
-setup(
-    name="helx-hybrid-accelerators",
-    version="0.1.0",
-    ext_modules=[
+ext_modules = []
+if os.getenv("HELX_BUILD_C_EXT") == "1":
+    ext_modules.append(
         Extension(
             name="app.perf._accelerator_c",
             sources=["app/perf/_accelerator_c.c"],
         )
-    ],
-)
+    )
+
+setup(ext_modules=ext_modules)
