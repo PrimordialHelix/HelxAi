@@ -363,6 +363,11 @@ class ServerRoutesMixin:
             self._send_json(status)
             return
 
+        if parsed_path.path == "/api/models/unload":
+            status = self._get_model_manager().unload_model()
+            self._send_json(status)
+            return
+
         if parsed_path.path == "/api/tts":
             try:
                 data = self._read_json_body()

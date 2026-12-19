@@ -1,10 +1,13 @@
 (() => {
   const state = {
-    view: "chat",
+    tab: "chat",
+    theme: "dark",
     conversations: [],
     activeConversationId: null,
     privateMode: false,
     mode: "normal",
+    agentActive: false,
+    persona: "Helpful",
     voiceSupported: false,
     voiceEnabled: false,
     thinkingEnabled: true,
@@ -15,12 +18,15 @@
     totalTokens: 0,
     contextLimit: 8192,
     temperature: 0.1,
+    topP: 0.95,
+    maxTokens: 2048,
     modelsData: null,
     hardwareData: null,
     settingsData: null,
     setupDismissed: false,
     modelPollTimer: null,
     modelsTab: "catalog",
+    modelSort: "recommended",
     sizeFilter: "all",
     capFilter: "all",
     searchSource: "catalog",
@@ -30,57 +36,24 @@
   };
 
   const dom = {
-    shell: document.getElementById("studioShell"),
-    conversationList: document.getElementById("conversationList"),
+    toggleSidebarBtn: document.getElementById("toggleSidebarBtn"),
+    topTabs: Array.from(document.querySelectorAll(".top-tab")),
+    themeToggleBtn: document.getElementById("themeToggleBtn"),
+    themeIconText: document.getElementById("themeIconText"),
+    downloadsBtn: document.getElementById("downloadsBtn"),
+    downloadsBadge: document.getElementById("downloadsBadge"),
+    downloadsPopover: document.getElementById("downloadsPopover"),
+    downloadsPopoverBody: document.getElementById("downloadsPopoverBody"),
+    chatTabView: document.getElementById("chatTabView"),
+    voiceTabView: document.getElementById("voiceTabView"),
+    modelsTabView: document.getElementById("modelsTabView"),
+    settingsTabView: document.getElementById("settingsTabView"),
+    sidebarChatModeBtn: document.getElementById("sidebarChatModeBtn"),
+    sidebarAgentModeBtn: document.getElementById("sidebarAgentModeBtn"),
     conversationSearch: document.getElementById("conversationSearch"),
     sidebarPrivateBadge: document.getElementById("sidebarPrivateBadge"),
-    sidebarModelsCount: document.getElementById("sidebarModelsCount"),
-    navButtons: Array.from(document.querySelectorAll(".nav-item")),
+    conversationList: document.getElementById("conversationList"),
     newChatBtn: document.getElementById("newChatBtn"),
-    toggleSidebarBtn: document.getElementById("toggleSidebarBtn"),
-    toggleInspectorBtn: document.getElementById("toggleInspectorBtn"),
-    refreshInspectorBtn: document.getElementById("refreshInspectorBtn"),
-    statusPill: document.getElementById("statusPill"),
-    statusDot: document.getElementById("statusDot"),
-    modelLabel: document.getElementById("modelLabel"),
-    tokenCounter: document.getElementById("tokenCounter"),
-    modelsBtn: document.getElementById("modelsBtn"),
-    settingsBtn: document.getElementById("settingsBtn"),
-    privateToggleBtn: document.getElementById("privateToggleBtn"),
-    privateDot: document.getElementById("privateDot"),
-    chatView: document.getElementById("chatView"),
-    modelsView: document.getElementById("modelsView"),
-    settingsView: document.getElementById("settingsView"),
-    chatCanvas: document.getElementById("chatCanvas"),
-    chatStream: document.getElementById("chatStream"),
-    emptyState: document.getElementById("emptyState"),
-    errorBanner: document.getElementById("errorBanner"),
-    errorText: document.getElementById("errorText"),
-    dismissErrorBtn: document.getElementById("dismissErrorBtn"),
-    composerForm: document.getElementById("composerForm"),
-    promptInput: document.getElementById("promptInput"),
-    sendBtn: document.getElementById("sendBtn"),
-    stopBtn: document.getElementById("stopBtn"),
-    voiceToggleBtn: document.getElementById("voiceToggleBtn"),
-    voiceLabel: document.getElementById("voiceLabel"),
-    thinkToggleBtn: document.getElementById("thinkToggleBtn"),
-    contextMeter: document.getElementById("contextMeter"),
-    composerTempLabel: document.getElementById("composerTempLabel"),
-    composerModelPill: document.getElementById("composerModelPill"),
-    composerModelDot: document.getElementById("composerModelDot"),
-    composerModelText: document.getElementById("composerModelText"),
-    composerInspectorBtn: document.getElementById("composerInspectorBtn"),
-    composerModelsBtn: document.getElementById("composerModelsBtn"),
-    composerSettingsBtn: document.getElementById("composerSettingsBtn"),
-    modeButtons: Array.from(document.querySelectorAll(".mode-btn")),
-    starterCards: Array.from(document.querySelectorAll(".starter-card")),
-    inspectorActiveProvider: document.getElementById("inspectorActiveProvider"),
-    providerList: document.getElementById("providerList"),
-    inspectorLatency: document.getElementById("inspectorLatency"),
-    routeTraceList: document.getElementById("routeTraceList"),
-    inspectorUser: document.getElementById("inspectorUser"),
-    inspectorProfileMode: document.getElementById("inspectorProfileMode"),
-    inspectorPersistence: document.getElementById("inspectorPersistence"),
     setupBanner: document.getElementById("setupBanner"),
     setupTitle: document.getElementById("setupTitle"),
     setupDesc: document.getElementById("setupDesc"),
@@ -91,13 +64,73 @@
     setupProgressWrap: document.getElementById("setupProgressWrap"),
     setupProgressBar: document.getElementById("setupProgressBar"),
     setupProgressText: document.getElementById("setupProgressText"),
+    chatCanvas: document.getElementById("chatCanvas"),
+    chatStream: document.getElementById("chatStream"),
+    emptyState: document.getElementById("emptyState"),
+    emptyModelName: document.getElementById("emptyModelName"),
+    errorBanner: document.getElementById("errorBanner"),
+    errorText: document.getElementById("errorText"),
+    dismissErrorBtn: document.getElementById("dismissErrorBtn"),
+    composerAgentBtn: document.getElementById("composerAgentBtn"),
+    composerAgentDot: document.getElementById("composerAgentDot"),
+    contextMeter: document.getElementById("contextMeter"),
+    privateToggleBtn: document.getElementById("privateToggleBtn"),
+    exportChatBtn: document.getElementById("exportChatBtn"),
+    composerForm: document.getElementById("composerForm"),
+    promptInput: document.getElementById("promptInput"),
+    voiceToggleBtn: document.getElementById("voiceToggleBtn"),
+    voiceLabel: document.getElementById("voiceLabel"),
+    thinkToggleBtn: document.getElementById("thinkToggleBtn"),
+    personaBtn: document.getElementById("personaBtn"),
+    personaLabel: document.getElementById("personaLabel"),
+    personaPopover: document.getElementById("personaPopover"),
+    personaOptions: Array.from(document.querySelectorAll(".popover-option[data-persona]")),
+    samplingBtn: document.getElementById("samplingBtn"),
+    samplingLabel: document.getElementById("samplingLabel"),
+    samplingPopover: document.getElementById("samplingPopover"),
+    popTempSlider: document.getElementById("popTempSlider"),
+    popTempVal: document.getElementById("popTempVal"),
+    popTopP: document.getElementById("popTopP"),
+    popMaxTokens: document.getElementById("popMaxTokens"),
+    popResetSamplingBtn: document.getElementById("popResetSamplingBtn"),
+    popApplySamplingBtn: document.getElementById("popApplySamplingBtn"),
+    modelSwitcherBtn: document.getElementById("modelSwitcherBtn"),
+    composerModelDot: document.getElementById("composerModelDot"),
+    composerModelText: document.getElementById("composerModelText"),
+    modelSwitcherPopover: document.getElementById("modelSwitcherPopover"),
+    modelSwitcherList: document.getElementById("modelSwitcherList"),
+    unloadModelBtn: document.getElementById("unloadModelBtn"),
+    openModelsFromSwitcherBtn: document.getElementById("openModelsFromSwitcherBtn"),
+    stopBtn: document.getElementById("stopBtn"),
+    sendBtn: document.getElementById("sendBtn"),
+    voiceEngineStatus: document.getElementById("voiceEngineStatus"),
+    voiceTabEnableToggle: document.getElementById("voiceTabEnableToggle"),
+    voiceTestInput: document.getElementById("voiceTestInput"),
+    voiceTestSpeakBtn: document.getElementById("voiceTestSpeakBtn"),
+    voiceTestResult: document.getElementById("voiceTestResult"),
+    sttTestInput: document.getElementById("sttTestInput"),
+    sttTestBtn: document.getElementById("sttTestBtn"),
+    sttTestResult: document.getElementById("sttTestResult"),
+    railChatModelsBtn: document.getElementById("railChatModelsBtn"),
+    railInstalledBtn: document.getElementById("railInstalledBtn"),
+    vramGaugeText: document.getElementById("vramGaugeText"),
+    vramGaugeBar: document.getElementById("vramGaugeBar"),
+    ramGaugeText: document.getElementById("ramGaugeText"),
+    ramGaugeBar: document.getElementById("ramGaugeBar"),
     modelsBackBtn: document.getElementById("modelsBackBtn"),
     tabGetNewBtn: document.getElementById("tabGetNewBtn"),
     tabInstalledBtn: document.getElementById("tabInstalledBtn"),
     modelSearchSource: document.getElementById("modelSearchSource"),
     modelSearchInput: document.getElementById("modelSearchInput"),
     modelSearchBtn: document.getElementById("modelSearchBtn"),
-    modelsHardwareStrip: document.getElementById("modelsHardwareStrip"),
+    importGgufToggleBtn: document.getElementById("importGgufToggleBtn"),
+    importGgufBar: document.getElementById("importGgufBar"),
+    importRepoInput: document.getElementById("importRepoInput"),
+    importFileInput: document.getElementById("importFileInput"),
+    importGgufSubmitBtn: document.getElementById("importGgufSubmitBtn"),
+    importGgufCloseBtn: document.getElementById("importGgufCloseBtn"),
+    modelsHardwareBadge: document.getElementById("modelsHardwareBadge"),
+    modelSortSelect: document.getElementById("modelSortSelect"),
     modelsProgressWrap: document.getElementById("modelsProgressWrap"),
     modelsProgressLabel: document.getElementById("modelsProgressLabel"),
     modelsProgressBar: document.getElementById("modelsProgressBar"),
@@ -106,40 +139,55 @@
     sizeFilterButtons: Array.from(document.querySelectorAll("#sizeFilterGroup .filter-chip")),
     capFilterButtons: Array.from(document.querySelectorAll("#capFilterGroup .filter-chip")),
     modelsGrid: document.getElementById("modelsGrid"),
-    settingsBackBtn: document.getElementById("settingsBackBtn"),
-    saveSettingsBtn: document.getElementById("saveSettingsBtn"),
-    settingsStatusNote: document.getElementById("settingsStatusNote"),
     settingsCatButtons: Array.from(document.querySelectorAll(".settings-cat-btn")),
     settingsPanels: Array.from(document.querySelectorAll("[data-settings-panel]")),
-    setAccentTheme: document.getElementById("setAccentTheme"),
+    settingsStatusNote: document.getElementById("settingsStatusNote"),
+    resetSettingsBtn: document.getElementById("resetSettingsBtn"),
+    saveSettingsBtn: document.getElementById("saveSettingsBtn"),
+    settingsApiKeysList: document.getElementById("settingsApiKeysList"),
+    setThemeSelect: document.getElementById("setThemeSelect"),
     setCompactMode: document.getElementById("setCompactMode"),
     setTemperature: document.getElementById("setTemperature"),
     setTopK: document.getElementById("setTopK"),
     setRepeatPenalty: document.getElementById("setRepeatPenalty"),
     setContextLimit: document.getElementById("setContextLimit"),
+    settingsHardwareReadout: document.getElementById("settingsHardwareReadout"),
+    redetectHwBtn: document.getElementById("redetectHwBtn"),
     setDefaultPrivate: document.getElementById("setDefaultPrivate"),
+    exportBackupBtn: document.getElementById("exportBackupBtn"),
+    settingsPathReadout: document.getElementById("settingsPathReadout"),
+    runHealthCheckBtn: document.getElementById("runHealthCheckBtn"),
+    healthCheckResult: document.getElementById("healthCheckResult"),
     setPreferredBackend: document.getElementById("setPreferredBackend"),
     setLocalLlmUrl: document.getElementById("setLocalLlmUrl"),
     setOllamaUrl: document.getElementById("setOllamaUrl"),
+    testBackendBtn: document.getElementById("testBackendBtn"),
+    backendTestResult: document.getElementById("backendTestResult"),
+    settingsModelsDirReadout: document.getElementById("settingsModelsDirReadout"),
     setSearchProvider: document.getElementById("setSearchProvider"),
     setThinkingEnabled: document.getElementById("setThinkingEnabled"),
     setVoiceEnabled: document.getElementById("setVoiceEnabled"),
-    settingsHardwareReadout: document.getElementById("settingsHardwareReadout"),
-    settingsPathReadout: document.getElementById("settingsPathReadout"),
-    settingsModelsDirReadout: document.getElementById("settingsModelsDirReadout"),
-    settingsApiKeysList: document.getElementById("settingsApiKeysList"),
     settingsVoiceReadout: document.getElementById("settingsVoiceReadout"),
-    exportBackupBtn: document.getElementById("exportBackupBtn"),
-    runHealthCheckBtn: document.getElementById("runHealthCheckBtn"),
-    healthCheckResult: document.getElementById("healthCheckResult"),
-    testBackendBtn: document.getElementById("testBackendBtn"),
-    backendTestResult: document.getElementById("backendTestResult"),
   };
 
   function clearChildren(element) {
     while (element && element.firstChild) {
       element.removeChild(element.firstChild);
     }
+  }
+
+  function closeAllPopovers(except) {
+    const popovers = [
+      dom.downloadsPopover,
+      dom.personaPopover,
+      dom.samplingPopover,
+      dom.modelSwitcherPopover,
+    ];
+    popovers.forEach((pop) => {
+      if (pop && pop !== except) {
+        pop.hidden = true;
+      }
+    });
   }
 
   function showError(message) {
@@ -161,10 +209,50 @@
     dom.promptInput.style.height = Math.min(dom.promptInput.scrollHeight, 180) + "px";
   }
 
-  function updateContextMeter() {
-    dom.contextMeter.textContent = state.totalTokens + " / " + state.contextLimit + " ctx";
-    dom.tokenCounter.textContent = String(state.totalTokens);
-    dom.composerTempLabel.textContent = "Temp: " + Number(state.temperature || 0.1).toFixed(2);
+  function applyTheme(theme) {
+    const next = theme === "light" ? "light" : "dark";
+    state.theme = next;
+    document.documentElement.setAttribute("data-theme", next);
+    dom.themeIconText.textContent = next === "dark" ? "D" : "L";
+    dom.setThemeSelect.value = next;
+    try {
+      window.localStorage.setItem("helxai_theme", next);
+    } catch (_err) {
+      // Ignore storage errors in restricted environments.
+    }
+  }
+
+  function formatRelativeTime(timestamp) {
+    if (!timestamp) {
+      return "";
+    }
+    const seconds = Math.max(0, Math.floor(Date.now() / 1000 - Number(timestamp)));
+    if (seconds < 60) {
+      return "just now";
+    }
+    if (seconds < 3600) {
+      return Math.floor(seconds / 60) + "m ago";
+    }
+    if (seconds < 86400) {
+      return Math.floor(seconds / 3600) + "h ago";
+    }
+    return Math.floor(seconds / 86400) + "d ago";
+  }
+
+  function updateContextAndSamplingLabels() {
+    const ctxK = Math.max(1, Math.round(state.contextLimit / 1024));
+    dom.contextMeter.textContent = "ctx " + ctxK + "K";
+    dom.samplingLabel.textContent = "Sampling: " + Number(state.temperature || 0.1).toFixed(2);
+    dom.popTempVal.textContent = Number(state.temperature || 0.1).toFixed(2);
+    dom.popTempSlider.value = String(state.temperature);
+  }
+
+  function setAgentMode(enabled) {
+    state.agentActive = Boolean(enabled);
+    dom.composerAgentBtn.setAttribute("aria-pressed", String(state.agentActive));
+    dom.composerAgentDot.className = "dot " + (state.agentActive ? "dot-ok" : "dot-muted");
+    dom.sidebarChatModeBtn.classList.toggle("is-active", !state.agentActive);
+    dom.sidebarAgentModeBtn.classList.toggle("is-active", state.agentActive);
   }
 
   function setStreaming(isStreaming) {
@@ -175,20 +263,26 @@
     dom.promptInput.disabled = isStreaming;
   }
 
-  function switchView(targetView) {
-    state.view = targetView;
-    dom.chatView.hidden = targetView !== "chat";
-    dom.modelsView.hidden = targetView !== "models";
-    dom.settingsView.hidden = targetView !== "settings";
-    dom.navButtons.forEach((btn) => {
-      btn.classList.toggle("is-active", btn.dataset.view === targetView);
+  function switchTab(targetTab) {
+    state.tab = targetTab;
+    closeAllPopovers();
+    dom.chatTabView.hidden = targetTab !== "chat";
+    dom.voiceTabView.hidden = targetTab !== "voice";
+    dom.modelsTabView.hidden = targetTab !== "models";
+    dom.settingsTabView.hidden = targetTab !== "settings";
+    dom.topTabs.forEach((btn) => {
+      const active = btn.dataset.tab === targetTab;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-selected", String(active));
     });
-    if (targetView === "models") {
+    if (targetTab === "models") {
       refreshHardware();
       refreshModels();
-    } else if (targetView === "settings") {
+    } else if (targetTab === "settings") {
       refreshHardware();
       refreshSettings();
+    } else if (targetTab === "voice") {
+      refreshVoiceStatus();
     }
   }
 
@@ -225,7 +319,6 @@
         button.textContent = original;
       }, 1400);
     };
-
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(finish).catch(() => {
         fallbackCopy(text);
@@ -247,7 +340,7 @@
     try {
       document.execCommand("copy");
     } catch (_err) {
-      // Ignore copy fallback errors.
+      // Ignore fallback errors.
     }
     document.body.removeChild(helper);
   }
@@ -439,21 +532,15 @@
     const summary = document.createElement("summary");
     const parts = [];
     if (provider) {
-      parts.push("provider=" + provider);
-    }
-    if (meta.mode) {
-      parts.push("mode=" + meta.mode);
+      parts.push(provider);
     }
     if (latency !== null) {
       parts.push(latency + " ms");
     }
-    if (route.length) {
-      parts.push(route.length + " steps");
-    }
     if (thinking) {
       parts.push("reasoning");
     }
-    summary.textContent = "Trace: " + parts.join(" | ");
+    summary.textContent = "Trace: " + parts.join(" · ");
     details.appendChild(summary);
 
     if (thinking) {
@@ -541,7 +628,7 @@
       const note = document.createElement("div");
       note.className = "muted-note";
       note.style.padding = "8px";
-      note.textContent = query ? "No matching conversations." : "No saved conversations.";
+      note.textContent = query ? "No matching chats." : "No saved chats yet.";
       dom.conversationList.appendChild(note);
       return;
     }
@@ -600,11 +687,23 @@
 
       const titleBtn = document.createElement("button");
       titleBtn.type = "button";
-      titleBtn.className = "conv-title-btn";
-      titleBtn.textContent = conv.title || "Untitled";
-      titleBtn.title = conv.title || "Untitled";
+      titleBtn.className = "conv-title-wrap";
+
+      const titleText = document.createElement("span");
+      titleText.className = "conv-title-text";
+      titleText.textContent = conv.title || "Untitled";
+      titleBtn.appendChild(titleText);
+
+      const rel = formatRelativeTime(conv.updated_at || conv.created_at);
+      if (rel) {
+        const timeEl = document.createElement("span");
+        timeEl.className = "conv-time mono";
+        timeEl.textContent = rel;
+        titleBtn.appendChild(timeEl);
+      }
+
       titleBtn.addEventListener("click", () => {
-        switchView("chat");
+        switchTab("chat");
         selectConversation(conv.id);
       });
 
@@ -647,103 +746,21 @@
     });
   }
 
-  function renderInspectorProviders(providerStatus, fallbackModel) {
-    clearChildren(dom.providerList);
-    const active = (providerStatus && providerStatus.current_provider) || fallbackModel || "-";
-    dom.inspectorActiveProvider.textContent = active;
-
-    const providers = (providerStatus && providerStatus.available_providers) || [];
-    if (!providers.length) {
-      const note = document.createElement("span");
-      note.className = "muted-note";
-      note.textContent = "No provider health data reported.";
-      dom.providerList.appendChild(note);
-      return;
-    }
-
-    providers.forEach((item) => {
-      const row = document.createElement("div");
-      row.className = "provider-row";
-
-      const left = document.createElement("span");
-      left.className = "provider-name";
-
-      const dot = document.createElement("span");
-      dot.className = "dot " + (item.available ? "dot-ok" : "dot-err");
-
-      const name = document.createElement("span");
-      name.textContent = item.provider || "unknown";
-
-      left.appendChild(dot);
-      left.appendChild(name);
-
-      const status = document.createElement("span");
-      status.className = "muted-note";
-      status.textContent = item.available ? "ready" : "offline";
-
-      row.appendChild(left);
-      row.appendChild(status);
-      dom.providerList.appendChild(row);
-    });
-  }
-
-  function renderInspectorRoute(route, latencyMs) {
-    dom.inspectorLatency.textContent = (latencyMs || 0) + " ms";
-    clearChildren(dom.routeTraceList);
-
-    if (!Array.isArray(route) || !route.length) {
-      const note = document.createElement("span");
-      note.className = "muted-note";
-      note.textContent = "No route steps recorded.";
-      dom.routeTraceList.appendChild(note);
-      return;
-    }
-
-    route.forEach((step) => {
-      const chip = document.createElement("div");
-      chip.className = "route-chip";
-      chip.textContent = String(step);
-      dom.routeTraceList.appendChild(chip);
-    });
-  }
-
-  function renderInspectorProfile(profile) {
-    dom.inspectorUser.textContent = (profile && profile.user_label) || "HelxAI User";
-    dom.inspectorProfileMode.textContent = (profile && profile.mode_label) || "HELX";
-    dom.inspectorPersistence.textContent = state.privateMode
-      ? "Private (not saved)"
-      : "Saved to history";
-  }
-
   async function refreshStatus() {
     try {
       const status = await apiJson("/api/status");
-      dom.statusDot.className = "dot dot-ok";
       dom.composerModelDot.className = "dot dot-ok";
       const label = status.model || "HELX-ready";
-      dom.modelLabel.textContent = label;
       if (!state.modelsData || !state.modelsData.active_model) {
         dom.composerModelText.textContent = label;
+        dom.emptyModelName.textContent = label;
       }
       state.totalTokens = Number(status.tokens || 0);
-      updateContextMeter();
-      renderInspectorProviders(status.provider_status, status.model);
-      renderInspectorRoute(status.route || [], status.latency_ms || 0);
-      renderInspectorProfile(status.profile);
+      updateContextAndSamplingLabels();
     } catch (_err) {
-      dom.statusDot.className = "dot dot-err";
       dom.composerModelDot.className = "dot dot-err";
-      dom.modelLabel.textContent = "Offline";
       dom.composerModelText.textContent = "Offline";
-    }
-
-    try {
-      const orch = await apiJson("/api/orchestrator/status");
-      if (orch && orch.last_trace) {
-        renderInspectorRoute(orch.last_trace.route || [], orch.last_trace.latency_ms || 0);
-      }
-    } catch (_err) {
-      // Keep status values from /api/status.
+      dom.emptyModelName.textContent = "Offline";
     }
   }
 
@@ -752,15 +769,18 @@
       const voice = await apiJson("/api/voice/status");
       state.voiceSupported = Boolean(voice && voice.voice_output);
       dom.voiceToggleBtn.hidden = !state.voiceSupported;
-      dom.settingsVoiceReadout.textContent =
-        "Voice Input: " +
-        (voice.voice_input ? "Available" : "Unavailable") +
-        " | Voice Output: " +
-        (voice.voice_output ? "Available" : "Unavailable");
+      const summary =
+        "Input: " +
+        (voice.voice_input ? "ready" : "unavailable") +
+        " · Output: " +
+        (voice.voice_output ? "ready" : "unavailable");
+      dom.settingsVoiceReadout.textContent = summary;
+      dom.voiceEngineStatus.textContent = summary;
     } catch (_err) {
       state.voiceSupported = false;
       dom.voiceToggleBtn.hidden = true;
-      dom.settingsVoiceReadout.textContent = "Voice engine status unavailable.";
+      dom.settingsVoiceReadout.textContent = "Voice engine unavailable.";
+      dom.voiceEngineStatus.textContent = "Voice engine unavailable.";
     }
   }
 
@@ -772,27 +792,41 @@
       const ram = hw.ram || {};
       const gpu = hw.gpu || {};
       const storage = hw.storage || {};
-      const gpuText = gpu.available
-        ? gpu.name + " (" + gpu.vram_gb + " GB VRAM)"
-        : "CPU only";
-      const line =
+      const gpuLabel = gpu.available ? gpu.vram_gb + " GB GPU (" + gpu.name + ")" : "CPU only";
+      const badgeText =
+        gpuLabel + " · " + (ram.total_gb || 0) + " GB RAM · " + (storage.free_gb || 0) + " GB Free";
+      dom.modelsHardwareBadge.textContent = badgeText;
+      dom.fitsPcFilterBtn.textContent = "Fits my PC (<=" + (hw.fit_budget_gb || 0) + " GB)";
+      dom.settingsHardwareReadout.textContent =
         "CPU: " +
         (cpu.name || "Unknown") +
         " (" +
         (cpu.logical_cores || 1) +
-        " threads) · GPU: " +
-        gpuText +
-        " · RAM: " +
+        " threads)\nGPU: " +
+        gpuLabel +
+        "\nRAM: " +
+        (ram.available_gb || 0) +
+        " / " +
         (ram.total_gb || 0) +
-        " GB · Free Storage: " +
+        " GB available\nStorage: " +
         (storage.free_gb || 0) +
+        " / " +
+        (storage.total_gb || 0) +
+        " GB free\nModel fit budget: " +
+        (hw.fit_budget_gb || 0) +
         " GB";
-      dom.modelsHardwareStrip.textContent = line;
-      dom.fitsPcFilterBtn.textContent = "Fits my PC (<=" + (hw.fit_budget_gb || 0) + " GB)";
-      dom.settingsHardwareReadout.textContent =
-        line + "\nRecommended model fit budget: " + (hw.fit_budget_gb || 0) + " GB";
+
+      const vramTotal = Number(gpu.vram_gb || 0);
+      dom.vramGaugeText.textContent = vramTotal > 0 ? "0 / " + vramTotal + " GB" : "CPU only";
+      dom.vramGaugeBar.style.width = vramTotal > 0 ? "18%" : "0%";
+
+      const ramTotal = Number(ram.total_gb || 0);
+      const ramUsed = Math.max(0, Number((ramTotal - Number(ram.available_gb || 0)).toFixed(1)));
+      const ramPct = ramTotal > 0 ? Math.min(100, Math.round((ramUsed / ramTotal) * 100)) : 0;
+      dom.ramGaugeText.textContent = ramUsed + " / " + ramTotal + " GB";
+      dom.ramGaugeBar.style.width = ramPct + "%";
     } catch (_err) {
-      dom.modelsHardwareStrip.textContent = "Hardware detection unavailable.";
+      dom.modelsHardwareBadge.textContent = "Hardware detection unavailable.";
     }
   }
 
@@ -805,21 +839,18 @@
     state.thinkingEnabled = Boolean(settings.thinking_enabled ?? true);
     state.voiceEnabled = Boolean(settings.voice_enabled ?? false);
 
-    document.body.classList.toggle("compact-mode", Boolean(settings.compact_mode));
-    document.body.classList.remove("theme-cyan-slate", "theme-amber-mono");
-    if (settings.accent_theme === "cyan-slate") {
-      document.body.classList.add("theme-cyan-slate");
-    } else if (settings.accent_theme === "amber-mono") {
-      document.body.classList.add("theme-amber-mono");
+    if (settings.accent_theme === "light" || settings.accent_theme === "dark") {
+      applyTheme(settings.accent_theme);
     }
+    document.body.classList.toggle("compact-mode", Boolean(settings.compact_mode));
 
     dom.thinkToggleBtn.setAttribute("aria-pressed", String(state.thinkingEnabled));
     dom.thinkToggleBtn.classList.toggle("is-active", state.thinkingEnabled);
     dom.voiceToggleBtn.setAttribute("aria-pressed", String(state.voiceEnabled));
-    dom.voiceLabel.textContent = state.voiceEnabled ? "Voice on" : "Voice";
-    updateContextMeter();
+    dom.voiceLabel.textContent = state.voiceEnabled ? "Mic on" : "Mic";
+    dom.voiceTabEnableToggle.checked = state.voiceEnabled;
+    updateContextAndSamplingLabels();
 
-    dom.setAccentTheme.value = settings.accent_theme || "studio-dark";
     dom.setCompactMode.checked = Boolean(settings.compact_mode);
     dom.setTemperature.value = String(state.temperature);
     dom.setTopK.value = String(settings.top_k ?? 50);
@@ -860,15 +891,41 @@
         dom.settingsApiKeysList.appendChild(row);
       });
     } catch (err) {
-      dom.settingsStatusNote.textContent = "Failed to load settings: " + err.message;
+      dom.settingsStatusNote.textContent = "Load failed: " + err.message;
+    }
+  }
+
+  async function saveSettingsPayload(updates, silent) {
+    if (!silent) {
+      dom.settingsStatusNote.textContent = "Saving...";
+    }
+    try {
+      const payload = await apiJson("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      });
+      state.settingsData = payload;
+      applySettingsToUi(payload.settings);
+      if (!silent) {
+        dom.settingsStatusNote.textContent = "Saved";
+        window.setTimeout(() => {
+          if (dom.settingsStatusNote.textContent === "Saved") {
+            dom.settingsStatusNote.textContent = "";
+          }
+        }, 2000);
+      }
+    } catch (err) {
+      if (!silent) {
+        dom.settingsStatusNote.textContent = "Save failed: " + err.message;
+      }
     }
   }
 
   async function saveSettingsFromForm() {
-    dom.settingsStatusNote.textContent = "Saving...";
-    try {
-      const updates = {
-        accent_theme: dom.setAccentTheme.value,
+    await saveSettingsPayload(
+      {
+        accent_theme: dom.setThemeSelect.value,
         compact_mode: dom.setCompactMode.checked,
         temperature: Number(dom.setTemperature.value),
         top_k: parseInt(dom.setTopK.value, 10),
@@ -881,22 +938,25 @@
         search_provider: dom.setSearchProvider.value,
         thinking_enabled: dom.setThinkingEnabled.checked,
         voice_enabled: dom.setVoiceEnabled.checked,
-      };
-      const payload = await apiJson("/api/settings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(updates),
-      });
-      state.settingsData = payload;
-      applySettingsToUi(payload.settings);
-      dom.settingsStatusNote.textContent = "Saved";
-      window.setTimeout(() => {
-        if (dom.settingsStatusNote.textContent === "Saved") {
-          dom.settingsStatusNote.textContent = "";
-        }
-      }, 2000);
+      },
+      false
+    );
+  }
+
+  async function exportConversationsJson() {
+    try {
+      const data = await apiJson("/api/conversations");
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const blobUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = blobUrl;
+      anchor.download = "helxai-conversations-backup.json";
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      URL.revokeObjectURL(blobUrl);
     } catch (err) {
-      dom.settingsStatusNote.textContent = "Save failed: " + err.message;
+      showError("Export failed: " + err.message);
     }
   }
 
@@ -941,12 +1001,7 @@
   function setPrivateMode(enabled) {
     state.privateMode = Boolean(enabled);
     dom.privateToggleBtn.setAttribute("aria-pressed", String(state.privateMode));
-    dom.privateDot.className = "dot " + (state.privateMode ? "dot-warn" : "dot-muted");
     dom.sidebarPrivateBadge.hidden = !state.privateMode;
-    dom.inspectorPersistence.textContent = state.privateMode
-      ? "Private (not saved)"
-      : "Saved to history";
-
     state.activeConversationId = null;
     resetCanvas();
     renderConversations();
@@ -954,7 +1009,7 @@
 
   async function createNewChat() {
     hideError();
-    switchView("chat");
+    switchTab("chat");
     if (state.privateMode) {
       state.activeConversationId = null;
       resetCanvas();
@@ -1012,7 +1067,7 @@
     const assistantNode = appendMessage("assistant", "Thinking...");
     let accumulated = "";
     let donePayload = null;
-    const requestMode = state.mode === "agent" ? "normal" : state.mode;
+    const effectiveMode = state.persona === "Planner" ? "planner" : state.mode;
 
     state.abortController = new AbortController();
     setStreaming(true);
@@ -1026,8 +1081,8 @@
           message: text,
           conversation_id: state.privateMode ? null : state.activeConversationId,
           private_chat: state.privateMode,
-          web_search: requestMode === "online",
-          mode: requestMode,
+          web_search: effectiveMode === "online",
+          mode: effectiveMode,
         }),
       });
 
@@ -1086,7 +1141,6 @@
         renderSafeMarkdown(assistantNode.body, finalResponse);
         const trace = buildTraceBlock({
           provider: donePayload.provider,
-          mode: donePayload.mode || requestMode,
           latency_ms: donePayload.latency_ms,
           route: donePayload.route,
           thinking: donePayload.thinking || "",
@@ -1095,17 +1149,10 @@
           assistantNode.article.appendChild(trace);
         }
 
-        if (donePayload.provider) {
-          dom.modelLabel.textContent = donePayload.provider;
-        }
         if (typeof donePayload.tokens_used === "number") {
           state.totalTokens += donePayload.tokens_used;
-          updateContextMeter();
+          updateContextAndSamplingLabels();
         }
-        if (donePayload.profile) {
-          renderInspectorProfile(donePayload.profile);
-        }
-        renderInspectorRoute(donePayload.route || [], donePayload.latency_ms || 0);
 
         if (!state.privateMode && donePayload.conversation && donePayload.conversation.id) {
           state.activeConversationId = donePayload.conversation.id;
@@ -1150,7 +1197,7 @@
 
   function formatContext(ctx) {
     const num = Number(ctx || 0);
-    return num >= 1024 ? Math.round(num / 1024) + "K ctx" : num + " ctx";
+    return num >= 1024 ? Math.round(num / 1024) + "K" : String(num);
   }
 
   function stopModelPolling() {
@@ -1202,17 +1249,83 @@
         body: JSON.stringify({ model_id: modelId }),
       });
       renderModelsUi(updated);
-      await refreshStatus();
+      closeAllPopovers();
     } catch (err) {
       showError("Could not activate model: " + err.message);
     }
+  }
+
+  async function unloadLocalModel() {
+    hideError();
+    try {
+      const updated = await apiJson("/api/models/unload", { method: "POST" });
+      renderModelsUi(updated);
+      closeAllPopovers();
+      await refreshStatus();
+    } catch (err) {
+      showError("Could not unload model: " + err.message);
+    }
+  }
+
+  function renderDownloadsPopover(dl, isDownloading, progressText) {
+    clearChildren(dom.downloadsPopoverBody);
+    dom.downloadsBadge.hidden = !isDownloading;
+
+    if (!isDownloading) {
+      const note = document.createElement("span");
+      note.className = "muted-note";
+      note.textContent = "No active downloads.";
+      dom.downloadsPopoverBody.appendChild(note);
+      return;
+    }
+
+    const label = document.createElement("div");
+    label.className = "mono";
+    label.style.fontSize = "11.5px";
+    label.textContent = (dl.model_id || "Model") + " · " + progressText;
+    dom.downloadsPopoverBody.appendChild(label);
+
+    const track = document.createElement("div");
+    track.className = "progress-track";
+    const fill = document.createElement("div");
+    fill.className = "progress-fill";
+    fill.style.width = Math.min(100, Number(dl.percent || 0)) + "%";
+    track.appendChild(fill);
+    dom.downloadsPopoverBody.appendChild(track);
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "stop-btn";
+    cancelBtn.textContent = "Cancel";
+    cancelBtn.addEventListener("click", cancelModelDownload);
+    dom.downloadsPopoverBody.appendChild(cancelBtn);
+  }
+
+  function renderModelSwitcher(models, activeId) {
+    clearChildren(dom.modelSwitcherList);
+    const installed = models.filter((m) => m.installed);
+    if (!installed.length) {
+      const note = document.createElement("span");
+      note.className = "muted-note";
+      note.textContent = "No local models installed yet.";
+      dom.modelSwitcherList.appendChild(note);
+      return;
+    }
+
+    installed.forEach((m) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "popover-option" + (m.id === activeId ? " is-active" : "");
+      btn.textContent = m.name + " (" + m.size_label + ")";
+      btn.addEventListener("click", () => selectLocalModel(m.id));
+      dom.modelSwitcherList.appendChild(btn);
+    });
   }
 
   function matchesModelFilters(model) {
     if (state.modelsTab === "installed" && !model.installed) {
       return false;
     }
-
     const q = state.searchQuery.trim().toLowerCase();
     if (q && state.searchSource === "catalog") {
       const hay = (model.name + " " + model.repo + " " + (model.description || "")).toLowerCase();
@@ -1220,7 +1333,6 @@
         return false;
       }
     }
-
     if (state.sizeFilter === "fits") {
       const fitStatus = model.fit && model.fit.status;
       if (fitStatus !== "fits_gpu" && fitStatus !== "fits_ram") {
@@ -1229,7 +1341,6 @@
     } else if (state.sizeFilter !== "all" && model.tier !== state.sizeFilter) {
       return false;
     }
-
     const caps = model.capabilities || {};
     if (state.capFilter === "tools" && !caps.tools) {
       return false;
@@ -1240,8 +1351,19 @@
     if (state.capFilter === "fast" && !caps.fast) {
       return false;
     }
-
     return true;
+  }
+
+  function sortModels(list) {
+    const copy = list.slice();
+    if (state.modelSort === "smallest") {
+      copy.sort((a, b) => Number(a.size_gb || 0) - Number(b.size_gb || 0));
+    } else if (state.modelSort === "largest") {
+      copy.sort((a, b) => Number(b.size_gb || 0) - Number(a.size_gb || 0));
+    } else {
+      copy.sort((a, b) => Number(Boolean(b.recommended)) - Number(Boolean(a.recommended)));
+    }
+    return copy;
   }
 
   function buildCatalogModelCard(model, isDownloading, dl) {
@@ -1277,15 +1399,16 @@
     if (caps.cpu_friendly) {
       const tag = document.createElement("span");
       tag.className = "cap-tag";
-      tag.textContent = "C";
-      tag.title = "CPU-friendly";
+      tag.textContent = "CPU";
+      tag.title = "No GPU required";
       titleRow.appendChild(tag);
     }
 
     const infoBtn = document.createElement("button");
     infoBtn.type = "button";
-    infoBtn.className = "mini-icon-btn";
-    infoBtn.textContent = "Info";
+    infoBtn.className = "micro-btn";
+    infoBtn.textContent = "i";
+    infoBtn.title = "Model details";
 
     top.appendChild(titleRow);
     top.appendChild(infoBtn);
@@ -1307,7 +1430,7 @@
 
     const sizePill = document.createElement("span");
     sizePill.className = "meta-pill";
-    sizePill.textContent = model.size_gb ? Number(model.size_gb).toFixed(1) + " GB" : model.size_label;
+    sizePill.textContent = model.size_gb ? Number(model.size_gb).toFixed(2) + " GB" : model.size_label;
     metaRow.appendChild(sizePill);
 
     const ctxPill = document.createElement("span");
@@ -1383,7 +1506,7 @@
       const dlBtn = document.createElement("button");
       dlBtn.type = "button";
       dlBtn.className = "primary-btn";
-      dlBtn.textContent = "Download";
+      dlBtn.textContent = "Get";
       dlBtn.disabled = isDownloading;
       dlBtn.addEventListener("click", () => startModelDownload({ model_id: model.id }));
       footer.appendChild(dlBtn);
@@ -1423,26 +1546,20 @@
         sizePill.className = "meta-pill";
         sizePill.textContent = (item.size_gb || 0) + " GB";
         meta.appendChild(sizePill);
-        const tag = document.createElement("span");
-        tag.className = "fit-indicator fit-gpu";
-        tag.textContent = "Installed in Ollama";
-        meta.appendChild(tag);
       } else {
         const dlPill = document.createElement("span");
         dlPill.className = "meta-pill";
         dlPill.textContent = (item.downloads || 0) + " downloads";
         meta.appendChild(dlPill);
-        const likesPill = document.createElement("span");
-        likesPill.className = "meta-pill";
-        likesPill.textContent = (item.likes || 0) + " likes";
-        meta.appendChild(likesPill);
       }
       card.appendChild(meta);
 
       if (payload.source === "huggingface") {
-        const filesContainer = document.createElement("div");
-        filesContainer.className = "form-stack";
-        card.appendChild(filesContainer);
+        const filesBox = document.createElement("div");
+        filesBox.style.display = "flex";
+        filesBox.style.flexDirection = "column";
+        filesBox.style.gap = "6px";
+        card.appendChild(filesBox);
 
         const footer = document.createElement("div");
         footer.className = "model-card-footer";
@@ -1457,32 +1574,24 @@
             const resp = await apiJson(
               "/api/models/search?repo=" + encodeURIComponent(item.repo)
             );
-            clearChildren(filesContainer);
-            const files = resp.files || [];
-            if (!files.length) {
-              const none = document.createElement("span");
-              none.className = "muted-note";
-              none.textContent = "No .gguf files found in repo.";
-              filesContainer.appendChild(none);
-            } else {
-              files.slice(0, 6).forEach((f) => {
-                const row = document.createElement("div");
-                row.className = "kv-row";
-                const fname = document.createElement("span");
-                fname.className = "mono muted-note";
-                fname.textContent = f.filename;
-                const dlBtn = document.createElement("button");
-                dlBtn.type = "button";
-                dlBtn.className = "primary-btn";
-                dlBtn.textContent = "Download";
-                dlBtn.addEventListener("click", () =>
-                  startModelDownload({ repo: item.repo, filename: f.filename })
-                );
-                row.appendChild(fname);
-                row.appendChild(dlBtn);
-                filesContainer.appendChild(row);
-              });
-            }
+            clearChildren(filesBox);
+            (resp.files || []).slice(0, 6).forEach((f) => {
+              const row = document.createElement("div");
+              row.className = "kv-row";
+              const fname = document.createElement("span");
+              fname.className = "mono muted-note";
+              fname.textContent = f.filename;
+              const dlBtn = document.createElement("button");
+              dlBtn.type = "button";
+              dlBtn.className = "primary-btn";
+              dlBtn.textContent = "Get";
+              dlBtn.addEventListener("click", () =>
+                startModelDownload({ repo: item.repo, filename: f.filename })
+              );
+              row.appendChild(fname);
+              row.appendChild(dlBtn);
+              filesBox.appendChild(row);
+            });
           } catch (err) {
             showError("Could not list GGUF files: " + err.message);
           } finally {
@@ -1510,10 +1619,13 @@
     const recommended = models.find((m) => m.id === data.recommended_model) || models[0];
     const activeModelObj = models.find((m) => m.id === data.active_model);
 
-    dom.sidebarModelsCount.textContent = String(installedCount);
     dom.tabInstalledBtn.textContent = "Installed (" + installedCount + ")";
     if (activeModelObj) {
       dom.composerModelText.textContent = activeModelObj.name;
+      dom.emptyModelName.textContent = activeModelObj.name;
+    } else if (data.active_model === null) {
+      dom.composerModelText.textContent = "No local model";
+      dom.emptyModelName.textContent = "No local model active";
     }
     if (data.models_dir) {
       dom.settingsModelsDirReadout.textContent = "Models folder: " + data.models_dir;
@@ -1525,7 +1637,10 @@
       formatSpeed(dl.speed_bps),
     ]
       .filter(Boolean)
-      .join(" | ");
+      .join(" · ");
+
+    renderDownloadsPopover(dl, isDownloading, progressText);
+    renderModelSwitcher(models, data.active_model);
 
     const shouldShowSetup =
       !state.setupDismissed &&
@@ -1536,14 +1651,8 @@
         ? "Downloading " + (dl.model_id || recommended.name)
         : "No local model installed";
       dom.setupDesc.textContent =
-        "Detected " +
-        (data.ram_gb || "?") +
-        " GB RAM. Recommended: " +
-        recommended.name +
-        " (" +
-        recommended.size_label +
-        ")";
-      dom.setupDownloadBtn.textContent = "Download " + recommended.name;
+        "Recommended for this PC: " + recommended.name + " (" + recommended.size_label + ")";
+      dom.setupDownloadBtn.textContent = "Get " + recommended.name;
       dom.setupDownloadBtn.dataset.modelId = recommended.id;
     }
     dom.setupDownloadBtn.hidden = isDownloading;
@@ -1553,14 +1662,14 @@
     dom.setupProgressText.textContent = progressText;
 
     dom.modelsProgressWrap.hidden = !isDownloading;
-    dom.modelsProgressLabel.textContent = "Downloading " + (dl.model_id || "") + ": " + progressText;
+    dom.modelsProgressLabel.textContent = "Downloading " + (dl.model_id || "") + " · " + progressText;
     dom.modelsProgressBar.style.width = Math.min(100, Number(dl.percent || 0)) + "%";
 
     if (state.searchSource !== "catalog" && state.remoteSearchResults) {
       renderRemoteSearchResults(state.remoteSearchResults);
     } else {
       clearChildren(dom.modelsGrid);
-      const visible = models.filter(matchesModelFilters);
+      const visible = sortModels(models.filter(matchesModelFilters));
       if (!visible.length) {
         const empty = document.createElement("div");
         empty.className = "muted-note";
@@ -1620,72 +1729,164 @@
     }
   }
 
-  dom.navButtons.forEach((btn) => {
-    btn.addEventListener("click", () => switchView(btn.dataset.view || "chat"));
-  });
-
-  dom.modelsBtn.addEventListener("click", () => switchView("models"));
-  dom.settingsBtn.addEventListener("click", () => switchView("settings"));
-  dom.statusPill.addEventListener("click", () => switchView("models"));
-  dom.composerModelsBtn.addEventListener("click", () => switchView("models"));
-  dom.composerSettingsBtn.addEventListener("click", () => switchView("settings"));
-  dom.composerModelPill.addEventListener("click", () => switchView("models"));
-  dom.setupManageBtn.addEventListener("click", () => switchView("models"));
-  dom.modelsBackBtn.addEventListener("click", () => switchView("chat"));
-  dom.settingsBackBtn.addEventListener("click", () => switchView("chat"));
-
-  dom.toggleSidebarBtn.addEventListener("click", () => {
-    dom.shell.classList.toggle("sidebar-collapsed");
-  });
-
-  function toggleInspector() {
-    const collapsed = dom.shell.classList.toggle("inspector-collapsed");
-    dom.toggleInspectorBtn.setAttribute("aria-pressed", String(!collapsed));
+  function setModelsTab(nextTab) {
+    state.modelsTab = nextTab;
+    state.searchSource = "catalog";
+    dom.modelSearchSource.value = "catalog";
+    state.remoteSearchResults = null;
+    dom.tabGetNewBtn.classList.toggle("is-active", nextTab === "catalog");
+    dom.tabInstalledBtn.classList.toggle("is-active", nextTab === "installed");
+    dom.railChatModelsBtn.classList.toggle("is-active", nextTab === "catalog");
+    dom.railInstalledBtn.classList.toggle("is-active", nextTab === "installed");
+    renderModelsUi(state.modelsData);
   }
 
-  dom.toggleInspectorBtn.addEventListener("click", toggleInspector);
-  dom.composerInspectorBtn.addEventListener("click", toggleInspector);
+  dom.topTabs.forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab || "chat"));
+  });
 
-  dom.refreshInspectorBtn.addEventListener("click", refreshStatus);
+  dom.toggleSidebarBtn.addEventListener("click", () => {
+    const collapsed = dom.chatTabView.classList.toggle("sidebar-collapsed");
+    dom.newChatBtn.textContent = collapsed ? "+" : "+ New Chat";
+  });
+
+  dom.themeToggleBtn.addEventListener("click", () => {
+    const next = state.theme === "dark" ? "light" : "dark";
+    applyTheme(next);
+    saveSettingsPayload({ accent_theme: next }, true);
+  });
+
+  dom.downloadsBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const opening = dom.downloadsPopover.hidden;
+    closeAllPopovers(dom.downloadsPopover);
+    dom.downloadsPopover.hidden = !opening;
+  });
+
+  dom.personaBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const opening = dom.personaPopover.hidden;
+    closeAllPopovers(dom.personaPopover);
+    dom.personaPopover.hidden = !opening;
+  });
+
+  dom.samplingBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const opening = dom.samplingPopover.hidden;
+    closeAllPopovers(dom.samplingPopover);
+    dom.samplingPopover.hidden = !opening;
+  });
+
+  dom.modelSwitcherBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const opening = dom.modelSwitcherPopover.hidden;
+    closeAllPopovers(dom.modelSwitcherPopover);
+    dom.modelSwitcherPopover.hidden = !opening;
+  });
+
+  document.addEventListener("click", () => closeAllPopovers());
+  [dom.downloadsPopover, dom.personaPopover, dom.samplingPopover, dom.modelSwitcherPopover].forEach(
+    (pop) => {
+      pop.addEventListener("click", (event) => event.stopPropagation());
+    }
+  );
+
+  dom.personaOptions.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.persona = btn.dataset.persona || "Helpful";
+      state.mode = btn.dataset.mode || "normal";
+      dom.personaLabel.textContent = state.persona;
+      dom.personaOptions.forEach((o) => o.classList.toggle("is-active", o === btn));
+      closeAllPopovers();
+    });
+  });
+
+  dom.popTempSlider.addEventListener("input", () => {
+    dom.popTempVal.textContent = Number(dom.popTempSlider.value).toFixed(2);
+  });
+
+  dom.popResetSamplingBtn.addEventListener("click", () => {
+    state.temperature = 0.1;
+    state.topP = 0.95;
+    state.maxTokens = 2048;
+    dom.popTopP.value = "0.95";
+    dom.popMaxTokens.value = "2048";
+    updateContextAndSamplingLabels();
+  });
+
+  dom.popApplySamplingBtn.addEventListener("click", async () => {
+    state.temperature = Number(dom.popTempSlider.value);
+    state.topP = Number(dom.popTopP.value || 0.95);
+    state.maxTokens = parseInt(dom.popMaxTokens.value || "2048", 10);
+    updateContextAndSamplingLabels();
+    await saveSettingsPayload({ temperature: state.temperature }, true);
+    closeAllPopovers();
+  });
+
+  dom.unloadModelBtn.addEventListener("click", unloadLocalModel);
+  dom.openModelsFromSwitcherBtn.addEventListener("click", () => switchTab("models"));
+
+  dom.sidebarChatModeBtn.addEventListener("click", () => setAgentMode(false));
+  dom.sidebarAgentModeBtn.addEventListener("click", () => setAgentMode(true));
+  dom.composerAgentBtn.addEventListener("click", () => setAgentMode(!state.agentActive));
+
   dom.newChatBtn.addEventListener("click", createNewChat);
   dom.dismissErrorBtn.addEventListener("click", hideError);
-
-  dom.privateToggleBtn.addEventListener("click", () => {
-    setPrivateMode(!state.privateMode);
-  });
+  dom.privateToggleBtn.addEventListener("click", () => setPrivateMode(!state.privateMode));
+  dom.exportChatBtn.addEventListener("click", exportConversationsJson);
+  dom.exportBackupBtn.addEventListener("click", exportConversationsJson);
 
   dom.conversationSearch.addEventListener("input", () => {
     state.filterQuery = dom.conversationSearch.value;
     renderConversations();
   });
 
-  dom.modeButtons.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.mode = btn.dataset.mode || "normal";
-      dom.modeButtons.forEach((other) => {
-        const active = other === btn;
-        other.classList.toggle("is-active", active);
-        other.setAttribute("aria-pressed", String(active));
-      });
-    });
-  });
-
   dom.voiceToggleBtn.addEventListener("click", () => {
     state.voiceEnabled = !state.voiceEnabled;
     dom.voiceToggleBtn.setAttribute("aria-pressed", String(state.voiceEnabled));
-    dom.voiceLabel.textContent = state.voiceEnabled ? "Voice on" : "Voice";
+    dom.voiceLabel.textContent = state.voiceEnabled ? "Mic on" : "Mic";
+    dom.voiceTabEnableToggle.checked = state.voiceEnabled;
+  });
+
+  dom.voiceTabEnableToggle.addEventListener("change", () => {
+    state.voiceEnabled = dom.voiceTabEnableToggle.checked;
+    dom.voiceToggleBtn.setAttribute("aria-pressed", String(state.voiceEnabled));
+    dom.voiceLabel.textContent = state.voiceEnabled ? "Mic on" : "Mic";
+    saveSettingsPayload({ voice_enabled: state.voiceEnabled }, true);
+  });
+
+  dom.voiceTestSpeakBtn.addEventListener("click", async () => {
+    dom.voiceTestResult.textContent = "Speaking...";
+    try {
+      const resp = await apiJson("/api/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: dom.voiceTestInput.value || "HelxAI ready.", blocking: false }),
+      });
+      dom.voiceTestResult.textContent = "TTS status: " + (resp.status || "ok");
+    } catch (err) {
+      dom.voiceTestResult.textContent = "TTS error: " + err.message;
+    }
+  });
+
+  dom.sttTestBtn.addEventListener("click", async () => {
+    dom.sttTestResult.textContent = "Testing...";
+    try {
+      const resp = await apiJson("/api/stt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transcript: dom.sttTestInput.value || "hello helx" }),
+      });
+      dom.sttTestResult.textContent = "Transcript: " + (resp.text || resp.transcript || "ok");
+    } catch (err) {
+      dom.sttTestResult.textContent = "STT error: " + err.message;
+    }
   });
 
   dom.thinkToggleBtn.addEventListener("click", () => {
     state.thinkingEnabled = !state.thinkingEnabled;
     dom.thinkToggleBtn.setAttribute("aria-pressed", String(state.thinkingEnabled));
     dom.thinkToggleBtn.classList.toggle("is-active", state.thinkingEnabled);
-  });
-
-  dom.starterCards.forEach((card) => {
-    card.addEventListener("click", () => {
-      sendMessage(card.dataset.prompt || "");
-    });
   });
 
   dom.promptInput.addEventListener("input", resizeTextarea);
@@ -1715,21 +1916,21 @@
   });
   dom.setupCancelBtn.addEventListener("click", cancelModelDownload);
   dom.modelsCancelBtn.addEventListener("click", cancelModelDownload);
+  dom.setupManageBtn.addEventListener("click", () => switchTab("models"));
   dom.dismissSetupBtn.addEventListener("click", () => {
     state.setupDismissed = true;
     dom.setupBanner.hidden = true;
   });
 
-  [dom.tabGetNewBtn, dom.tabInstalledBtn].forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.modelsTab = btn.dataset.modelTab || "catalog";
-      state.searchSource = "catalog";
-      dom.modelSearchSource.value = "catalog";
-      state.remoteSearchResults = null;
-      dom.tabGetNewBtn.classList.toggle("is-active", state.modelsTab === "catalog");
-      dom.tabInstalledBtn.classList.toggle("is-active", state.modelsTab === "installed");
-      renderModelsUi(state.modelsData);
-    });
+  dom.modelsBackBtn.addEventListener("click", () => switchTab("chat"));
+  dom.tabGetNewBtn.addEventListener("click", () => setModelsTab("catalog"));
+  dom.tabInstalledBtn.addEventListener("click", () => setModelsTab("installed"));
+  dom.railChatModelsBtn.addEventListener("click", () => setModelsTab("catalog"));
+  dom.railInstalledBtn.addEventListener("click", () => setModelsTab("installed"));
+
+  dom.modelSortSelect.addEventListener("change", () => {
+    state.modelSort = dom.modelSortSelect.value;
+    renderModelsUi(state.modelsData);
   });
 
   dom.sizeFilterButtons.forEach((btn) => {
@@ -1762,28 +1963,48 @@
     }
   });
 
+  dom.importGgufToggleBtn.addEventListener("click", () => {
+    dom.importGgufBar.hidden = !dom.importGgufBar.hidden;
+  });
+  dom.importGgufCloseBtn.addEventListener("click", () => {
+    dom.importGgufBar.hidden = true;
+  });
+  dom.importGgufSubmitBtn.addEventListener("click", () => {
+    const repo = dom.importRepoInput.value.trim();
+    const filename = dom.importFileInput.value.trim();
+    if (!repo || !filename) {
+      showError("Enter both a Hugging Face repo and a .gguf filename.");
+      return;
+    }
+    dom.importGgufBar.hidden = true;
+    startModelDownload({ repo, filename });
+  });
+
   dom.settingsCatButtons.forEach((btn) => {
     btn.addEventListener("click", () => switchSettingsTab(btn.dataset.settingsTab || "general"));
   });
 
   dom.saveSettingsBtn.addEventListener("click", saveSettingsFromForm);
-
-  dom.exportBackupBtn.addEventListener("click", async () => {
-    try {
-      const data = await apiJson("/api/conversations");
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const blobUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = blobUrl;
-      anchor.download = "helxai-conversations-backup.json";
-      document.body.appendChild(anchor);
-      anchor.click();
-      document.body.removeChild(anchor);
-      URL.revokeObjectURL(blobUrl);
-    } catch (err) {
-      showError("Backup export failed: " + err.message);
-    }
+  dom.resetSettingsBtn.addEventListener("click", () => {
+    saveSettingsPayload(
+      {
+        accent_theme: "dark",
+        compact_mode: false,
+        temperature: 0.1,
+        top_k: 50,
+        repeat_penalty: 1.1,
+        context_limit: 8192,
+        default_private: false,
+        preferred_backend: "auto",
+        search_provider: "auto",
+        thinking_enabled: true,
+        voice_enabled: true,
+      },
+      false
+    );
   });
+
+  dom.redetectHwBtn.addEventListener("click", refreshHardware);
 
   dom.runHealthCheckBtn.addEventListener("click", async () => {
     dom.healthCheckResult.textContent = "Checking...";
@@ -1791,7 +2012,7 @@
       const health = await apiJson("/api/health");
       const status = await apiJson("/api/status");
       dom.healthCheckResult.textContent =
-        "Health: " + (health.status || "ok") + " | Model: " + (status.model || "ready");
+        "Health: " + (health.status || "ok") + " · Model: " + (status.model || "ready");
     } catch (err) {
       dom.healthCheckResult.textContent = "Failed: " + err.message;
     }
@@ -1806,17 +2027,30 @@
         ? "Ollama online (" + (ollama.results || []).length + " models)"
         : "Ollama offline";
       dom.backendTestResult.textContent =
-        "Server: " + (status.status || "ok") + " | " + ollamaState;
+        "Server: " + (status.status || "ok") + " · " + ollamaState;
     } catch (err) {
       dom.backendTestResult.textContent = "Test failed: " + err.message;
     }
   });
 
+  try {
+    const savedTheme = window.localStorage.getItem("helxai_theme");
+    if (savedTheme === "light" || savedTheme === "dark") {
+      applyTheme(savedTheme);
+    }
+  } catch (_err) {
+    // Default to dark theme.
+  }
+
   refreshStatus();
   refreshVoiceStatus();
   refreshHardware();
   refreshSettings().then(() => {
-    if (state.settingsData && state.settingsData.settings && state.settingsData.settings.default_private) {
+    if (
+      state.settingsData &&
+      state.settingsData.settings &&
+      state.settingsData.settings.default_private
+    ) {
       setPrivateMode(true);
     }
   });

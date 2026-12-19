@@ -334,10 +334,13 @@ class ModelManager:
 
     def get_active_model(self) -> Optional[str]:
         settings = self._load_settings()
-        active = settings.get("active_model")
-        if isinstance(active, str) and active in MODEL_CATALOG:
-            if self.model_path(active).exists():
-                return active
+        if "active_model" in settings:
+            active = settings.get("active_model")
+            if not active:
+                return None
+            if isinstance(active, str) and active in MODEL_CATALOG:
+                if self.model_path(active).exists():
+                    return active
         for model_id in MODEL_CATALOG:
             if self.model_path(model_id).exists():
                 return model_id
@@ -427,6 +430,12 @@ class ModelManager:
             raise ValueError(f"Model '{model_id}' is not installed")
         settings = self._load_settings()
         settings["active_model"] = model_id
+        self._save_settings(settings)
+        return self.get_status()
+
+    def unload_model(self) -> Dict[str, object]:
+        settings = self._load_settings()
+        settings["active_model"] = ""
         self._save_settings(settings)
         return self.get_status()
 

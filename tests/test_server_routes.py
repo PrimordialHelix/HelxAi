@@ -397,6 +397,11 @@ def test_ui_assets_have_zero_innerhtml_sinks_and_valid_api_routes(route_server):
         for sink in forbidden:
             assert sink not in content, f"Forbidden DOM sink {sink} found in ui/{filename}"
 
+    index_html = (ui_root / "index.html").read_text(encoding="utf-8")
+    assert 'class="inspector"' not in index_html
+    assert "Provider health" not in index_html
+    assert "Last agent route" not in index_html
+
     app_js = (ui_root / "app.js").read_text(encoding="utf-8")
     expected_routes = [
         "/api/health",
@@ -408,15 +413,20 @@ def test_ui_assets_have_zero_innerhtml_sinks_and_valid_api_routes(route_server):
         "/api/models/download",
         "/api/models/cancel",
         "/api/models/select",
+        "/api/models/unload",
         "/api/conversations",
         "/api/chat/stream",
         "/api/voice/status",
         "/api/tts",
-        "/api/orchestrator/status",
+        "/api/stt",
     ]
     for route in expected_routes:
         assert route in app_js, f"Expected UI call to {route}"
         assert route in routes_src, f"Expected backend handler for {route}"
+
+    unloaded = requests.post(f"{route_server}/api/models/unload", timeout=5)
+    assert unloaded.status_code == 200
+    assert unloaded.json()["active_model"] is None
 
     assert requests.get(f"{route_server}/", timeout=5).status_code == 200
     assert requests.get(f"{route_server}/styles.css", timeout=5).status_code == 200

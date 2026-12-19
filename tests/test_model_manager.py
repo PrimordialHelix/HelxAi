@@ -115,6 +115,18 @@ def test_model_manager_checks_free_disk_space_before_download(tmp_path, monkeypa
         manager.start_download("lfm3-1.7b")
 
 
+def test_model_manager_unload_clears_active_model(tmp_path):
+    manager = ModelManager(models_dir=tmp_path)
+    target = tmp_path / MODEL_CATALOG["lfm3-1.7b"]["filename"]
+    target.write_bytes(b"GGUF")
+
+    selected = manager.select_model("lfm3-1.7b")
+    assert selected["active_model"] == "lfm3-1.7b"
+
+    unloaded = manager.unload_model()
+    assert unloaded["active_model"] is None
+
+
 def test_model_manager_rejects_unknown_model_ids(tmp_path):
     manager = ModelManager(models_dir=tmp_path)
     with pytest.raises(ValueError):
