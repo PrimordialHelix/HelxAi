@@ -1,134 +1,103 @@
+<div align="center">
+
+<img src="docs/images/helx-banner.png" alt="HelxAI" width="760">
+
 # HelxAI
 
-Built by PrimordialHelix · [Portfolio](https://primordialhelix.github.io/)
+**Local-first AI studio for your desktop. Private chat, multi-provider routing, coding agent, model hub, and voice in one lightweight app.**
 
-HelxAI is a local-first Python assistant with a web interface, conversation
-memory, planning and knowledge agents, and configurable hosted or local model
-providers.
+Built by [PrimordialHelix](https://primordialhelix.github.io/)
 
-## Requirements
+[![CI](https://github.com/PrimordialHelix/HelxAi/actions/workflows/main.yml/badge.svg)](https://github.com/PrimordialHelix/HelxAi/actions/workflows/main.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-38bdf8.svg)](pyproject.toml)
+[![uv](https://img.shields.io/badge/uv-managed-22c55e.svg)](https://docs.astral.sh/uv/)
 
-- Python 3.11 or newer
-- [uv](https://docs.astral.sh/uv/) (recommended) or `pip`
-- Provider credentials only for the hosted services you choose
-- Ollama or another local runtime for offline model responses
+[Quick Start](#quick-start) · [Features](#features) · [Desktop App](#desktop-app-windows) · [Supported Providers](#supported-providers) · [Architecture](#architecture) · [Development](#development)
 
-## Run
+</div>
 
-With `uv` (recommended):
+## Overview
 
-```sh
-uv sync
-uv run helxai 8080
-```
+HelxAI runs locally on your machine with zero cloud lock-in and zero mandatory accounts. Launch it in a native desktop window (no browser tab, no terminal window) or serve it locally over loopback (`127.0.0.1`), pair it with small offline GGUF models like **LFM2.5-2.6B** or **LFM3-1.7B**, or route across hosted APIs when you want heavier reasoning.
 
-With standard `venv` and `pip` on Windows PowerShell:
+## Features
+
+| Area | What You Get |
+| :--- | :--- |
+| **Desktop Studio UI** | Dark and Light themes, collapsible sidebar, retractable Inspector (`Ctrl+I`), `F5` refresh, floating sampling and model popovers, streaming SSE output with code copy buttons. |
+| **Open-Source Model Hub** | Live hardware detection (CPU, GPU, VRAM, RAM, free storage) with `Fits my PC` filters, 1-click Hugging Face GGUF downloads with progress and cancel, Ollama tag discovery, and local `.gguf` import. |
+| **Instant Document Chat** | Drop `.txt`, `.md`, `.py`, `.json`, or `.pdf` files into a slide-over panel for grounded answers with no separate embedding download required. |
+| **Diff-First Coding Agent** | Scoped workspace explorer (`Code` mode) with unified diff previews before any file write, `Ask` / `Auto` approval modes, and a `Small-Model` context trim toggle. |
+| **Compare & Benchmark** | Side-by-side multi-model prompt comparison (`Compare`) and local TTFT / tokens-per-second hardware benchmarking (`Benchmark`). |
+| **Voice & Same-Wi-Fi Remote** | Optional local TTS/STT voice controls (`Voice`) and opt-in LAN phone access (`Remote`) protected by a 6-digit pairing PIN and inline QR code. |
+| **Local-First Security** | Loopback-only `127.0.0.1` default bind, strict localhost CORS, path-traversal protection, masked API key storage outside the repo, and isolated Private Chat sessions. |
+
+## Quick Start
+
+Requires **Python 3.11+** and [`uv`](https://docs.astral.sh/uv/).
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e .
-helxai 8080
+git clone https://github.com/PrimordialHelix/HelxAi.git
+cd HelxAi
+uv sync
+uv run helxai
 ```
 
-You can also run directly with `uv run python -m helxai.cli 8080`, or use
-`launch.bat` and `launch.sh`. Open `http://localhost:8080` in your browser.
-
-## Desktop App & Portable Windows Executable
-
-To run HelxAI Studio in a native desktop window (no separate browser tab):
+Open `http://127.0.0.1:8080`, or launch directly as a native desktop window:
 
 ```powershell
 uv sync --group desktop
 uv run helxai-desktop
 ```
 
-To build a portable Windows folder bundle (`dist\HelxAI\HelxAI.exe`) that runs on
-other Windows PCs without installing Python:
+## Desktop App (Windows)
+
+Build a standalone portable Windows bundle (`dist\HelxAI\HelxAI.exe`) that runs on other Windows 10/11 PCs with no Python installation and zero CMD windows:
 
 ```powershell
 uv sync --group desktop
 .\scripts\build_exe.ps1 -CreateDesktopShortcut
 ```
 
-The build packages `ui/`, `knowledge/`, and `assets/` into `dist\HelxAI\` using
-`--noconsole --windowed` (no Command Prompt or PowerShell window on launch). Pass
-`-CreateDesktopShortcut` to place a `HelxAI.lnk` shortcut on your Desktop. When
-launched from the frozen executable, user conversations, memory, settings,
-secrets, and downloaded models are stored in `%LOCALAPPDATA%\HelxAI` so the
-folder works from any location. To share it with another Windows PC, zip the
-entire `dist\HelxAI\` folder, extract it on the target machine, and run
-`HelxAI.exe`.
+Zip `dist\HelxAI\` to share it across machines. User settings, models, and conversations are stored in `%LOCALAPPDATA%\HelxAI`.
 
-## Configuration
+## Supported Providers
 
-Copy `.env.example` to `.env` and set only the variables for services you use,
-or save provider keys through `POST /api/settings/api-keys` (stored locally in
-`secrets.json` inside your per-user data directory, never in the repository).
-Hosted model providers are optional; the local application and its fallback
-responses can run without their API keys.
+Configure local runtimes or API keys directly inside **Settings -> Cloud API Keys & AI Backends** (stored locally with masked readback):
 
-The provider registry (`helxai/providers/registry.py`) supports OpenAI,
-Anthropic, Google Gemini, OpenRouter, Groq, DeepSeek, Mistral, xAI, Together AI,
-Fireworks AI, Cloudflare Workers AI, OpenCode / custom OpenAI-compatible
-endpoints (`OPENCODE_API_KEY`, `OPENCODE_BASE_URL`, `OPENCODE_MODEL`), Ollama,
-and local OpenAI-compatible runtimes (`LOCAL_LLM_BASE_URL` / `LOCAL_LLM_MODEL`,
-such as `llama-server`, LM Studio, or KoboldCpp). Local GGUF downloads are
-stored in a per-user app-data folder (`%LOCALAPPDATA%\HelxAI\models` on Windows,
-`~/.local/share/helxai/models` on Linux/macOS, overridable via
-`HELX_MODELS_DIR`). Web search tries Serper, then Brave, then its HTML fallback.
+- **Local Runtimes:** `llama-server` (`llama.cpp`), LM Studio, KoboldCpp, Ollama
+- **Cloud & Coding APIs:** OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, DeepSeek, Mistral, xAI, Together AI, Fireworks AI, Cloudflare Workers AI, and OpenCode / custom OpenAI-compatible endpoints
 
-The default JSON and SQLite paths do not require the optional database
-dependencies. Install those separately only if your setup needs them:
+## Architecture
 
-```sh
-uv sync --group optional
+```text
+HelxAi/
+├── helxai/
+│   ├── cli.py           # HTTP server CLI entrypoint
+│   ├── desktop.py       # Native pywebview desktop launcher
+│   ├── core/            # Config, hardware profiler, logging, usage, perf
+│   ├── brain/           # Multi-agent router, planner, orchestrator, personality
+│   ├── providers/       # Local OpenAI-compatible, Ollama, and cloud API clients
+│   ├── storage/         # Memory, SQLite/JSON database adapters, document store
+│   ├── features/        # Model hub, coding agent, compare/benchmark, voice, remote
+│   └── server/          # Loopback HTTP/SSE server, routes, security helpers
+├── ui/                  # Zero-build vanilla HTML, CSS, and JS studio frontend
+├── scripts/             # Windows .exe builder and standalone helper scripts
+├── tests/               # Offline pytest suite
+└── docs/                # Developer and agent architecture guides
 ```
 
-## Main areas
+## Development
 
-- `helxai/cli.py`: CLI and local server entrypoint (`helxai` / `python -m helxai.cli`).
-- `helxai/desktop.py`: native pywebview desktop launcher (`helxai-desktop`).
-- `helxai/core/`: configuration (`config.py`), hardware profiler (`hardware.py`),
-  logging (`logger.py`), usage tracking (`usage.py`), and performance helpers (`perf/`).
-- `helxai/brain/`: request routing (`router.py`), orchestrator (`orchestrator/`),
-  personality (`personality/`), validation (`validation/`), and specialized agents.
-- `helxai/providers/`: unified provider registry (`registry.py`), OpenAI-compatible
-  and Anthropic clients (`openai_compat_client.py`), and local/hosted adapters.
-- `helxai/storage/`: conversation/user memory (`memory/`), database adapters (`database/`),
-  and document helpers (`docs/`).
-- `helxai/features/`: model hub (`models/`), speech (`speech/`), tools (`tools/`),
-  diff-first coding agent (`coding_agent/`), benchmark (`benchmark/`), LAN pairing
-  (`remote/`), and evaluator (`evaluator/`).
-- `helxai/server/`: HTTP server lifecycle (`app.py`), route handlers (`routes.py`),
-  and JSON/SSE/CORS helpers (`helpers.py`).
-- `ui/`: web interface assets (`index.html`, `styles.css`, `app.js`).
-- `tests/`: automated offline pytest suites.
-- `scripts/`: build script (`build_exe.ps1`) and manual smoke/benchmark utilities.
-
-## HTTP API
-
-The server exposes health, status, hardware, settings, masked API key
-management, provider listing, chat, streaming chat, conversation management,
-model hub, coding workspace, multi-model compare, local benchmark, PIN-paired
-remote access, voice, and web-search endpoints. Routes are dispatched in
-`helxai/server/routes.py` and served by `helxai/server/app.py`.
-
-## Checks
-
-Install development dependencies and run the test suite and linter:
-
-```sh
+```powershell
 uv sync --group dev
 uv run ruff check helxai tests scripts
-uv run pytest -v
+uv run python -m pytest -v
 ```
 
-Manual live checks live in `scripts/` (`scripts/setup_check.py`,
-`scripts/test_runtime_api_smoke.py`, `scripts/test_complex_questions.py`) and
-are separate from the offline pytest suite.
+See [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for architecture details and contribution guidelines.
 
-## Contributing and license
+## License
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). This project is released under the
-[MIT License](LICENSE).
+Released under the [MIT License](LICENSE).
