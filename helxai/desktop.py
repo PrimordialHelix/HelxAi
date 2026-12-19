@@ -7,11 +7,14 @@ import logging
 import sys
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.request
 import webbrowser
+from datetime import datetime, timezone
 from typing import Optional
 
+from helxai.config import get_writable_data_dir, is_frozen
 from helxai.server.app import DEFAULT_HOST, HelxHTTPServer, resolve_bind_host
 
 WINDOW_TITLE = "HelxAI Studio"
@@ -27,6 +30,24 @@ def _import_webview():
     except ImportError:
         return None
     return webview
+
+
+def _log_frozen_error(message: str, exc: Optional[BaseException] = None) -> None:
+    """Append startup diagnostics to desktop.log when running as a frozen executable."""
+    if not is_frozen():
+        return
+    try:
+        data_dir = get_writable_data_dir()
+        data_dir.mkdir(parents=True, exist_ok=True)
+        log_path = data_dir / "desktop.log"
+        timestamp = datetime.now(timezone.utc).isoformat()
+        with log_path.open("a", encoding="utf-8") as handle:
+            handle.write(f"[{timestamp}] {message}\n")
+            if exc is not None:
+                tb_text = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+                handle.write(f"{tb_text}\n")
+    except OSError:
+        pass
 
 
 def start_background_server(
@@ -63,14 +84,15 @@ def wait_for_server_ready(
     base_url: str,
     timeout: float = 15.0,
     interval: float = 0.05,
+    request_timeout: float = 2.5,
 ) -> bool:
-    """Poll GET /api/status until HTTP 200 or timeout expires."""
-    status_url = f"{base_url.rstrip('/')}/api/status"
+    """Poll GET /api/health until HTTP 200 or timeout expires."""
+    health_url = f"{base_url.rstrip('/')}/api/health"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
-            with opener.open(status_url, timeout=1.0) as response:
+            with opener.open(health_url, timeout=request_timeout) as response:
                 if getattr(response, "status", None) == 200:
                     return True
         except (urllib.error.URLError, OSError, TimeoutError):
@@ -88,11 +110,13 @@ def launch_desktop(
     """Start the local server and open HelxAI Studio in a native pywebview window."""
     webview = _import_webview()
     if webview is None and not browser_fallback:
-        print(
+        message = (
             "pywebview is not installed. Install desktop dependencies with:\n"
             "  python -m pip install -r requirements-desktop.txt\n"
             "Or pass --browser to launch in your default web browser."
         )
+        print(message)
+        _log_frozen_error(message)
         return 1
 
     server, thread, assigned_port = start_background_server(host=host, port=port)
@@ -100,7 +124,9 @@ def launch_desktop(
 
     if not wait_for_server_ready(url, timeout=ready_timeout):
         stop_background_server(server, thread)
-        print(f"HelxAI server did not become ready at {url}/api/status within {ready_timeout:.1f}s.")
+        message = f"HelxAI server did not become ready at {url}/api/health within {ready_timeout:.1f}s."
+        print(message)
+        _log_frozen_error(message)
         return 1
 
     if webview is None:
@@ -124,6 +150,9 @@ def launch_desktop(
             min_size=WINDOW_MIN_SIZE,
         )
         webview.start()
+    except Exception as exc:
+        _log_frozen_error("Unhandled desktop window error", exc)
+        raise
     finally:
         stop_background_server(server, thread)
     return 0
@@ -154,14 +183,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
-    args = build_parser().parse_args(argv)
-    logging.basicConfig(level=logging.INFO)
-    bind_host = resolve_bind_host(args.host)
-    return launch_desktop(
-        host=bind_host,
-        port=args.port,
-        browser_fallback=args.browser,
-    )
+    try:
+        args = build_parser().parse_args(argv)
+        logging.basicConfig(level=logging.INFO)
+        bind_host = resolve_bind_host(args.host)
+        return launch_desktop(
+            host=bind_host,
+            port=args.port,
+            browser_fallback=args.browser,
+        )
+    except Exception as exc:
+        _log_frozen_error("Unhandled desktop startup error", exc)
+        logging.exception("HelxAI desktop failed to start")
+        return 1
 
 
 if __name__ == "__main__":

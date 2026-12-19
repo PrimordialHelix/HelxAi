@@ -1,5 +1,6 @@
 """Offline tests for PyInstaller-safe paths and native desktop window lifecycle."""
 
+import json
 import socket
 import sys
 import urllib.error
@@ -63,25 +64,38 @@ def test_frozen_writable_user_data_paths(tmp_path, monkeypatch):
     assert config.get_writable_data_dir() == (config.PROJECT_DIR / "data").resolve()
 
 
+def test_health_endpoint_and_wait_for_server_ready_avoid_heavy_init(monkeypatch):
+    def _fail_if_called(*args, **kwargs):
+        raise AssertionError("Heavy dependency should not initialize on /api/health")
+
+    monkeypatch.setattr(HelxHTTPRequestHandler, "_get_brain", classmethod(_fail_if_called))
+    monkeypatch.setattr(HelxHTTPRequestHandler, "_get_orchestrator", classmethod(_fail_if_called))
+    monkeypatch.setattr(
+        HelxHTTPRequestHandler, "_get_conversation_store", classmethod(_fail_if_called)
+    )
+
+    server, thread, port = desktop.start_background_server(host="127.0.0.1", port=0)
+    scheme = "http"
+    base_url = f"{scheme}://127.0.0.1:{port}"
+    try:
+        assert desktop.wait_for_server_ready(base_url, timeout=5.0) is True
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"{base_url}/api/health", timeout=2.5) as resp:
+            assert resp.status == 200
+            assert json.loads(resp.read().decode("utf-8")) == {"status": "ok"}
+    finally:
+        desktop.stop_background_server(server, thread)
+
+
 def test_desktop_launch_free_port_and_clean_shutdown(monkeypatch):
-    class _StubBrain:
-        last_provider = "local"
-        session_identity = "Helx"
-        session_mode = "normal"
-        preferred_response_style = "concise"
+    def _fail_if_called(*args, **kwargs):
+        raise AssertionError("Heavy dependency should not initialize during desktop readiness")
 
-        def get_provider_status(self):
-            return {"local": True}
-
-    class _StubOrchestrator:
-        last_trace = {"route": ["stub"], "latency_ms": 1}
-
-        def get_avatar_state(self):
-            return {"mood": "neutral"}
-
-    monkeypatch.setattr(HelxHTTPRequestHandler, "brain_instances", {"global": _StubBrain()})
-    monkeypatch.setattr(HelxHTTPRequestHandler, "orchestrator_instance", _StubOrchestrator())
-    monkeypatch.setattr(HelxHTTPRequestHandler, "conversation_store_instance", object())
+    monkeypatch.setattr(HelxHTTPRequestHandler, "_get_brain", classmethod(_fail_if_called))
+    monkeypatch.setattr(HelxHTTPRequestHandler, "_get_orchestrator", classmethod(_fail_if_called))
+    monkeypatch.setattr(
+        HelxHTTPRequestHandler, "_get_conversation_store", classmethod(_fail_if_called)
+    )
 
     recorded = {}
 
@@ -94,8 +108,8 @@ def test_desktop_launch_free_port_and_clean_shutdown(monkeypatch):
 
     def _fake_start():
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(f"{recorded['url']}/api/status", timeout=3.0) as resp:
-            recorded["status_while_open"] = resp.status
+        with opener.open(f"{recorded['url']}/api/health", timeout=2.5) as resp:
+            recorded["health_while_open"] = resp.status
 
     fake_webview = SimpleNamespace(create_window=_fake_create_window, start=_fake_start)
     monkeypatch.setattr(desktop, "_import_webview", lambda: fake_webview)
@@ -106,14 +120,14 @@ def test_desktop_launch_free_port_and_clean_shutdown(monkeypatch):
     assert recorded["width"] == 1280
     assert recorded["height"] == 820
     assert recorded["min_size"] == (960, 640)
-    assert recorded["status_while_open"] == 200
+    assert recorded["health_while_open"] == 200
 
     port = int(recorded["url"].rsplit(":", 1)[1])
     assert port > 0
 
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with pytest.raises((urllib.error.URLError, OSError)):
-        opener.open(f"{recorded['url']}/api/status", timeout=1.0)
+        opener.open(f"{recorded['url']}/api/health", timeout=1.0)
 
     # Confirm socket is released cleanly after shutdown.
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
@@ -137,6 +151,23 @@ def test_desktop_missing_pywebview_exits_cleanly(monkeypatch, capsys):
     assert exit_code == 1
     assert "requirements-desktop.txt" in captured.out
     assert started == []
+
+
+def test_desktop_frozen_unhandled_error_writes_desktop_log(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("HELX_DATA_DIR", str(tmp_path))
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("simulated startup crash")
+
+    monkeypatch.setattr(desktop, "launch_desktop", _boom)
+
+    assert desktop.main([]) == 1
+    log_file = tmp_path / "desktop.log"
+    assert log_file.exists()
+    content = log_file.read_text(encoding="utf-8")
+    assert "Unhandled desktop startup error" in content
+    assert "simulated startup crash" in content
 
 
 def test_cli_desktop_flag_dispatches_to_launcher(monkeypatch):

@@ -66,6 +66,10 @@ class ServerRoutesMixin:
             self.end_headers()
             return
 
+        if parsed_path.path == "/api/health":
+            self._send_json({"status": "ok"})
+            return
+
         if parsed_path.path == "/api/status":
             model = "HELX-ready"
             provider_status = {}

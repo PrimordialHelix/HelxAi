@@ -51,11 +51,42 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
         "Let's get started. What do you need assistance with?",
     ]
 
+    _usage_tracker = None
+    _brain = None
+    _conversation_store = None
+
     def __init__(self, *args, **kwargs):
-        self.usage_tracker = UsageTracker()
-        self.brain = self._get_brain()
-        self.conversation_store = self._get_conversation_store()
         super().__init__(*args, **kwargs)
+
+    @property
+    def usage_tracker(self):
+        if self._usage_tracker is None:
+            self._usage_tracker = UsageTracker()
+        return self._usage_tracker
+
+    @usage_tracker.setter
+    def usage_tracker(self, value):
+        self._usage_tracker = value
+
+    @property
+    def brain(self):
+        if self._brain is None:
+            self._brain = self._get_brain()
+        return self._brain
+
+    @brain.setter
+    def brain(self, value):
+        self._brain = value
+
+    @property
+    def conversation_store(self):
+        if self._conversation_store is None:
+            self._conversation_store = self._get_conversation_store()
+        return self._conversation_store
+
+    @conversation_store.setter
+    def conversation_store(self, value):
+        self._conversation_store = value
 
     @classmethod
     def _get_brain(cls, session_key="global"):

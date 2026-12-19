@@ -375,3 +375,9 @@ def test_models_endpoints_allowlist_download_cancel_and_select(route_server, mon
 
     cancelled = requests.post(f"{route_server}/api/models/cancel", timeout=5)
     assert cancelled.status_code == 200
+
+
+def test_health_endpoint_returns_ok_immediately(route_server):
+    response = requests.get(f"{route_server}/api/health", timeout=2.5)
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
