@@ -17,14 +17,14 @@ if (Test-Path $VenvPython) {
 }
 
 if ($UseUv) {
-    & uv run --group desktop python -c "import PyInstaller" 2>$null
+    & uv run --group desktop python -c "import PyInstaller" 
     if ($LASTEXITCODE -ne 0) {
         $UseUv = $false
     }
 }
 
 if (-not $UseUv) {
-    & $PythonExe -c "import PyInstaller" 2>$null
+    & $PythonExe -c "import PyInstaller" 
     if ($LASTEXITCODE -ne 0) {
         Write-Error "PyInstaller is not installed. Run: uv sync --group desktop (or $PythonExe -m pip install -r requirements-desktop.txt)"
         exit 1
