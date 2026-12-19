@@ -49,8 +49,10 @@ def test_settings_load_creates_defaults_and_masks_api_keys(tmp_path, monkeypatch
     assert settings_file.is_file()
     assert payload["settings"]["temperature"] == 0.1
     assert payload["settings"]["thinking_enabled"] is True
-    assert payload["api_keys"]["groq"] == {"configured": True}
-    assert payload["api_keys"]["openrouter"] == {"configured": False}
+    assert payload["api_keys"]["groq"]["configured"] is True
+    assert payload["api_keys"]["groq"]["masked"] == "gsk...2345"
+    assert payload["api_keys"]["openrouter"]["configured"] is False
+    assert payload["api_keys"]["openrouter"]["masked"] == ""
     assert "gsk_super_secret_value_12345" not in json.dumps(payload)
 
 
