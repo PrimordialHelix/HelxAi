@@ -1,26 +1,42 @@
 #!/usr/bin/env python3
-"""
-Simple test to check server connectivity and basic functionality.
-"""
+"""Connectivity and basic endpoint test for the Helx HTTP server."""
+
+import threading
+from http.server import ThreadingHTTPServer
 
 import requests
-import pytest
 
-def test_server():
-    base_url = "http://localhost:8080"
+from app.helx_server import HelxHTTPRequestHandler
+from memory.conversation_store import ConversationStore
+
+
+def test_server(tmp_path):
+    store = ConversationStore(tmp_path / "conversations.json")
+
+    class LocalTestHandler(HelxHTTPRequestHandler):
+        conversation_store_instance = store
+
+        def log_message(self, format, *args):
+            return
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), LocalTestHandler)
+    port = httpd.server_address[1]
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{port}"
     try:
-        status_response = requests.get(f"{base_url}/api/status", timeout=2)
-    except requests.ConnectionError as error:
-        pytest.skip(f"HelxAI server is not running on localhost:8080: {error}")
+        status_response = requests.get(f"{base_url}/api/status", timeout=5)
+        assert status_response.status_code == 200
+        assert status_response.json()["status"] == "ok"
 
-    assert status_response.status_code == 200
-    response = requests.post(
-        f"{base_url}/api/conversations",
-        json={"is_private": False},
-        timeout=2,
-    )
-    assert response.status_code == 201
-    assert response.json()["conversation"]["id"]
-
-if __name__ == "__main__":
-    test_server()
+        response = requests.post(
+            f"{base_url}/api/conversations",
+            json={"is_private": False},
+            timeout=5,
+        )
+        assert response.status_code == 201
+        assert response.json()["conversation"]["id"]
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
