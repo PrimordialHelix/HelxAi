@@ -53,8 +53,37 @@
     downloadsPopoverBody: document.getElementById("downloadsPopoverBody"),
     chatTabView: document.getElementById("chatTabView"),
     voiceTabView: document.getElementById("voiceTabView"),
+    compareTabView: document.getElementById("compareTabView"),
+    benchmarkTabView: document.getElementById("benchmarkTabView"),
+    remoteTabView: document.getElementById("remoteTabView"),
     modelsTabView: document.getElementById("modelsTabView"),
     settingsTabView: document.getElementById("settingsTabView"),
+    compareForm: document.getElementById("compareForm"),
+    comparePromptInput: document.getElementById("comparePromptInput"),
+    compareRunBtn: document.getElementById("compareRunBtn"),
+    compareStatusNote: document.getElementById("compareStatusNote"),
+    compareTargetA: document.getElementById("compareTargetA"),
+    compareTargetB: document.getElementById("compareTargetB"),
+    compareMetricsA: document.getElementById("compareMetricsA"),
+    compareMetricsB: document.getElementById("compareMetricsB"),
+    compareOutputA: document.getElementById("compareOutputA"),
+    compareOutputB: document.getElementById("compareOutputB"),
+    benchHardwareSummary: document.getElementById("benchHardwareSummary"),
+    benchStatusText: document.getElementById("benchStatusText"),
+    benchRunBtn: document.getElementById("benchRunBtn"),
+    benchKpiRow: document.getElementById("benchKpiRow"),
+    benchPromptsList: document.getElementById("benchPromptsList"),
+    benchHistoryBody: document.getElementById("benchHistoryBody"),
+    remoteStatusBadge: document.getElementById("remoteStatusBadge"),
+    remoteStartBtn: document.getElementById("remoteStartBtn"),
+    remoteStopBtn: document.getElementById("remoteStopBtn"),
+    remoteActivePanel: document.getElementById("remoteActivePanel"),
+    remoteQrBox: document.getElementById("remoteQrBox"),
+    remoteUrlText: document.getElementById("remoteUrlText"),
+    remotePinText: document.getElementById("remotePinText"),
+    remotePairPinInput: document.getElementById("remotePairPinInput"),
+    remotePairBtn: document.getElementById("remotePairBtn"),
+    remotePairResult: document.getElementById("remotePairResult"),
     sidebarChatModeBtn: document.getElementById("sidebarChatModeBtn"),
     sidebarAgentModeBtn: document.getElementById("sidebarAgentModeBtn"),
     sidebarCodeModeBtn: document.getElementById("sidebarCodeModeBtn"),
@@ -576,6 +605,9 @@
     closeAllPopovers();
     dom.chatTabView.hidden = targetTab !== "chat";
     dom.voiceTabView.hidden = targetTab !== "voice";
+    dom.compareTabView.hidden = targetTab !== "compare";
+    dom.benchmarkTabView.hidden = targetTab !== "benchmark";
+    dom.remoteTabView.hidden = targetTab !== "remote";
     dom.modelsTabView.hidden = targetTab !== "models";
     dom.settingsTabView.hidden = targetTab !== "settings";
     dom.topTabs.forEach((btn) => {
@@ -591,6 +623,12 @@
       refreshSettings();
     } else if (targetTab === "voice") {
       refreshVoiceStatus();
+    } else if (targetTab === "compare") {
+      populateCompareTargets();
+    } else if (targetTab === "benchmark") {
+      refreshBenchmarkHistory();
+    } else if (targetTab === "remote") {
+      refreshRemoteStatus();
     }
   }
 
@@ -2429,6 +2467,320 @@
     }
   });
 
+  function populateCompareTargets() {
+    const defaults = ["local", "ollama", "groq", "openrouter", "cloudflare"];
+    const models = (state.modelsData && Array.isArray(state.modelsData.models)) ? state.modelsData.models : [];
+    const options = [];
+    models.filter((m) => m.installed).forEach((m) => {
+      options.push({ value: m.id, label: m.name + " (local)" });
+    });
+    defaults.forEach((name) => {
+      if (!options.some((o) => o.value === name)) {
+        options.push({ value: name, label: name });
+      }
+    });
+    [dom.compareTargetA, dom.compareTargetB].forEach((selectEl, idx) => {
+      const prev = selectEl.value;
+      clearChildren(selectEl);
+      options.forEach((opt) => {
+        const option = document.createElement("option");
+        option.value = opt.value;
+        option.textContent = opt.label;
+        selectEl.appendChild(option);
+      });
+      if (prev && options.some((o) => o.value === prev)) {
+        selectEl.value = prev;
+      } else if (options[idx]) {
+        selectEl.value = options[idx].value;
+      }
+    });
+  }
+
+  function renderCompareMetrics(container, item) {
+    clearChildren(container);
+    if (!item) {
+      return;
+    }
+    const badges = [
+      item.latency_ms + " ms",
+      item.tokens + " tok",
+      item.tokens_per_sec + " tok/s",
+    ];
+    badges.forEach((label) => {
+      const pill = document.createElement("span");
+      pill.className = "meta-pill";
+      pill.textContent = label;
+      container.appendChild(pill);
+    });
+  }
+
+  async function runCompareArena(event) {
+    event.preventDefault();
+    const prompt = dom.comparePromptInput.value.trim();
+    if (!prompt) {
+      dom.compareStatusNote.textContent = "Enter a prompt first.";
+      return;
+    }
+    const targets = [dom.compareTargetA.value || "local", dom.compareTargetB.value || "ollama"];
+    dom.compareRunBtn.disabled = true;
+    dom.compareStatusNote.textContent = "Running both targets concurrently...";
+    renderSafeMarkdown(dom.compareOutputA, "Running...");
+    renderSafeMarkdown(dom.compareOutputB, "Running...");
+    clearChildren(dom.compareMetricsA);
+    clearChildren(dom.compareMetricsB);
+    try { 
+      const data = await apiJson("/api/compare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, targets }),
+      });
+      const results = Array.isArray(data.results) ? data.results : [];
+      const left = results[0];
+      const right = results[1];
+      renderCompareMetrics(dom.compareMetricsA, left);
+      renderCompareMetrics(dom.compareMetricsB, right);
+      renderSafeMarkdown(dom.compareOutputA, (left && (left.error ? "Error: " + left.error : left.response)) || "");
+      renderSafeMarkdown(dom.compareOutputB, (right && (right.error ? "Error: " + right.error : right.response)) || "");
+      dom.compareStatusNote.textContent = "Comparison complete.";
+    } catch (err) {
+      dom.compareStatusNote.textContent = "Compare failed: " + err.message;
+      renderSafeMarkdown(dom.compareOutputA, "Error: " + err.message);
+      renderSafeMarkdown(dom.compareOutputB, "Error: " + err.message);
+    } finally {
+      dom.compareRunBtn.disabled = false;
+    }
+  }
+
+  function renderBenchmarkRun(run) {
+    clearChildren(dom.benchKpiRow);
+    clearChildren(dom.benchPromptsList);
+    if (!run) {
+      const note = document.createElement("span");
+      note.className = "muted-note";
+      note.textContent = "No benchmark runs recorded yet.";
+      dom.benchPromptsList.appendChild(note);
+      return;
+    }
+    const kpis = [
+      { label: "Avg TTFT", value: run.avg_ttft_ms + " ms" },
+      { label: "Avg Latency", value: run.avg_latency_ms + " ms" },
+      { label: "Avg Speed", value: run.avg_tokens_per_sec + " tok/s" },
+      { label: "RAM Free", value: run.ram_available_gb + " / " + run.ram_total_gb + " GB" },
+    ];
+    kpis.forEach((kpi) => {
+      const card = document.createElement("div");
+      card.className = "bench-kpi-card";
+      const lbl = document.createElement("span");
+      lbl.className = "bench-kpi-label";
+      lbl.textContent = kpi.label;
+      const val = document.createElement("span");
+      val.className = "bench-kpi-value";
+      val.textContent = kpi.value;
+      card.appendChild(lbl);
+      card.appendChild(val);
+      dom.benchKpiRow.appendChild(card);
+    });
+
+    (run.prompts || []).forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "kv-row";
+      const name = document.createElement("span");
+      name.className = "kv-key";
+      name.textContent = item.label || item.id;
+      const metrics = document.createElement("span");
+      metrics.className = "mono";
+      metrics.textContent =
+        "TTFT " + item.ttft_ms + " ms · Total " + item.latency_ms + " ms · " + item.tokens_per_sec + " tok/s";
+      row.appendChild(name);
+      row.appendChild(metrics);
+      dom.benchPromptsList.appendChild(row);
+    });
+  }
+
+  function renderBenchmarkHistoryTable(history) {
+    clearChildren(dom.benchHistoryBody);
+    if (!history || !history.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 6;
+      td.className = "muted-note";
+      td.textContent = "No saved benchmark runs yet.";
+      tr.appendChild(td);
+      dom.benchHistoryBody.appendChild(tr);
+      return;
+    }
+    history.forEach((entry) => {
+      const tr = document.createElement("tr");
+      const cols = [
+        String(entry.timestamp || "").slice(0, 19).replace("T", " "),
+        entry.model || "local",
+        entry.avg_ttft_ms + " ms",
+        entry.avg_latency_ms + " ms",
+        entry.avg_tokens_per_sec + " tok/s",
+        entry.ram_available_gb + " GB RAM / " + (entry.vram_gb || 0) + " GB VRAM",
+      ];
+      cols.forEach((val, idx) => {
+        const td = document.createElement("td");
+        if (idx !== 1) {
+          td.className = "mono";
+        }
+        td.textContent = val;
+        tr.appendChild(td);
+      });
+      dom.benchHistoryBody.appendChild(tr);
+    });
+  }
+
+  async function refreshBenchmarkHistory() {
+    try {
+      const data = await apiJson("/api/benchmark/history");
+      const hw = data.hardware || {};
+      const gpu = hw.gpu || {};
+      const ram = hw.ram || {};
+      dom.benchHardwareSummary.textContent =
+        (gpu.available ? gpu.name + " (" + gpu.vram_gb + " GB VRAM)" : "CPU only") +
+        " · " +
+        (ram.total_gb || 0) +
+        " GB RAM";
+      const history = Array.isArray(data.history) ? data.history : [];
+      renderBenchmarkRun(history[0] || null);
+      renderBenchmarkHistoryTable(history);
+    } catch (err) {
+      dom.benchStatusText.textContent = "Load failed: " + err.message;
+    }
+  }
+
+  async function runLocalBenchmark() {
+    dom.benchRunBtn.disabled = true;
+    dom.benchStatusText.textContent = "Running 3 deterministic prompts...";
+    try {
+      const data = await apiJson("/api/benchmark/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      renderBenchmarkRun(data.run || null);
+      renderBenchmarkHistoryTable(data.history || []);
+      dom.benchStatusText.textContent = "Completed";
+    } catch (err) {
+      dom.benchStatusText.textContent = "Benchmark failed: " + err.message;
+    } finally {
+      dom.benchRunBtn.disabled = false;
+    }
+  }
+
+  function renderQrMatrixSvg(container, matrix) {
+    clearChildren(container);
+    if (!Array.isArray(matrix) || !matrix.length) {
+      return;
+    }
+    const svgNs = "http" + "://www.w3.org/2000/svg";
+    const quiet = 2;
+    const size = matrix.length;
+    const total = size + quiet * 2;
+    const svg = document.createElementNS(svgNs, "svg");
+    svg.setAttribute("viewBox", "0 0 " + total + " " + total);
+    svg.setAttribute("width", "172");
+    svg.setAttribute("height", "172");
+    svg.setAttribute("shape-rendering", "crispEdges");
+
+    const bg = document.createElementNS(svgNs, "rect");
+    bg.setAttribute("width", String(total));
+    bg.setAttribute("height", String(total));
+    bg.setAttribute("fill", "#ffffff");
+    svg.appendChild(bg);
+
+    for (let r = 0; r < size; r += 1) {
+      const row = matrix[r];
+      for (let c = 0; c < row.length; c += 1) {
+        if (row[c]) {
+          const cell = document.createElementNS(svgNs, "rect");
+          cell.setAttribute("x", String(c + quiet));
+          cell.setAttribute("y", String(r + quiet));
+          cell.setAttribute("width", "1");
+          cell.setAttribute("height", "1");
+          cell.setAttribute("fill", "#111827");
+          svg.appendChild(cell);
+        }
+      }
+    }
+    container.appendChild(svg);
+  }
+
+  function renderRemoteStatus(status) {
+    const active = Boolean(status && status.active);
+    dom.remoteStatusBadge.textContent = active
+      ? "ON (" + (status.lan_ip || "LAN") + ":" + (status.port || 0) + ")"
+      : "OFF (127.0.0.1 only)";
+    dom.remoteStartBtn.hidden = active;
+    dom.remoteStopBtn.hidden = !active;
+    dom.remoteActivePanel.hidden = !active;
+    if (active) {
+      dom.remoteUrlText.textContent = status.url || "";
+      dom.remotePinText.textContent = status.pin || "------";
+      renderQrMatrixSvg(dom.remoteQrBox, status.qr_matrix || []);
+    } else {
+      dom.remoteUrlText.textContent = "";
+      dom.remotePinText.textContent = "";
+      clearChildren(dom.remoteQrBox);
+    }
+  }
+
+  async function refreshRemoteStatus() {
+    try {
+      const status = await apiJson("/api/remote/status");
+      renderRemoteStatus(status);
+    } catch (_err) {
+      renderRemoteStatus({ active: false });
+    }
+  }
+
+  dom.compareForm.addEventListener("submit", runCompareArena);
+  dom.benchRunBtn.addEventListener("click", runLocalBenchmark);
+
+  dom.remoteStartBtn.addEventListener("click", async () => {
+    dom.remoteStartBtn.disabled = true;
+    try {
+      const status = await apiJson("/api/remote/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      renderRemoteStatus(status);
+    } catch (err) {
+      showError("Could not start remote access: " + err.message);
+    } finally {
+      dom.remoteStartBtn.disabled = false;
+    }
+  });
+
+  dom.remoteStopBtn.addEventListener("click", async () => {
+    dom.remoteStopBtn.disabled = true;
+    try {
+      const status = await apiJson("/api/remote/stop", { method: "POST" });
+      renderRemoteStatus(status);
+    } catch (err) {
+      showError("Could not stop remote access: " + err.message);
+    } finally {
+      dom.remoteStopBtn.disabled = false;
+    }
+  });
+
+  dom.remotePairBtn.addEventListener("click", async () => {
+    const pin = dom.remotePairPinInput.value.trim();
+    dom.remotePairResult.textContent = "Pairing...";
+    try {
+      await apiJson("/api/remote/pair", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin }),
+      });
+      dom.remotePairResult.textContent = "Paired successfully. Session cookie set.";
+    } catch (err) {
+      dom.remotePairResult.textContent = "Pairing failed: " + err.message;
+    }
+  });
+
   try {
     const savedTheme = window.localStorage.getItem("helxai_theme");
     if (savedTheme === "light" || savedTheme === "dark") {
@@ -2450,6 +2802,6 @@
       setPrivateMode(true);
     }
   });
-  refreshModels();
+  refreshModels().then(() => populateCompareTargets());
   loadConversations();
 })();

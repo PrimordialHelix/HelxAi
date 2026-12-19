@@ -13,7 +13,11 @@ class ServerHelpersMixin:
         parsed = urlparse(origin.strip())
         if parsed.scheme not in {"http", "https"}:
             return False
-        if parsed.hostname not in {"localhost", "127.0.0.1"}:
+        allowed_hosts = {"localhost", "127.0.0.1"}
+        remote_mgr = getattr(self, "remote_auth_manager", None)
+        if remote_mgr is not None and remote_mgr.active and remote_mgr.lan_ip:
+            allowed_hosts.add(remote_mgr.lan_ip)
+        if parsed.hostname not in allowed_hosts:
             return False
         if parsed.path or parsed.params or parsed.query or parsed.fragment:
             return False
@@ -29,7 +33,10 @@ class ServerHelpersMixin:
             self.send_header("Access-Control-Allow-Origin", origin.strip())
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header(
+                "Access-Control-Allow-Headers",
+                "Content-Type, Authorization, X-Helx-Remote-Token, X-Helx-Remote-Pin",
+            )
 
     def _is_client_disconnect(self, error):
         if isinstance(error, (BrokenPipeError, ConnectionAbortedError, ConnectionResetError)):
@@ -75,12 +82,15 @@ class ServerHelpersMixin:
             if not self._is_client_disconnect(error):
                 raise
 
-    def _send_json(self, payload, status=200):
+    def _send_json(self, payload, status=200, extra_headers=None):
         try:
             self.send_response(status)
             self.send_header("Content-type", "application/json")
             self.send_header("Cache-Control", "no-store")
             self._apply_cors_headers()
+            if extra_headers:
+                for key, value in extra_headers.items():
+                    self.send_header(key, value)
             self.end_headers()
             json_data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
             self._safe_write_bytes(json_data.encode("utf-8"))

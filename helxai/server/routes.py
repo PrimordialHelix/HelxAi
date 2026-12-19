@@ -2,10 +2,13 @@ import logging
 import os
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlparse
 
+from helxai.benchmark import BenchmarkRunner
 from helxai.coding_agent import CodeWorkspace, extract_proposed_edits
 from helxai.config import load_user_settings, save_user_settings
+from helxai.remote import RemotePairingManager
 from helxai.speech.speech_to_text import transcribe_speech
 from helxai.speech.text_to_speech import speak_text
 from helxai.system.hardware import get_hardware_profile
@@ -16,12 +19,78 @@ class ServerRoutesMixin:
     """HTTP route dispatchers for the Helx web UI and JSON API."""
 
     code_workspace_instance = None
+    benchmark_runner_instance = None
+    remote_manager_instance = None
+    remote_auth_manager = None
 
     @classmethod
     def _get_code_workspace(cls):
         if cls.code_workspace_instance is None:
             cls.code_workspace_instance = CodeWorkspace()
         return cls.code_workspace_instance
+
+    @classmethod
+    def _get_benchmark_runner(cls):
+        if cls.benchmark_runner_instance is None:
+            cls.benchmark_runner_instance = BenchmarkRunner()
+        return cls.benchmark_runner_instance
+
+    @classmethod
+    def _get_remote_manager(cls):
+        if cls.remote_manager_instance is None:
+            cls.remote_manager_instance = RemotePairingManager()
+        return cls.remote_manager_instance
+
+    def _enforce_remote_auth(self, path):
+        remote_mgr = getattr(self, "remote_auth_manager", None)
+        if remote_mgr is None:
+            return True
+        if path in {"/api/remote/start", "/api/remote/stop"}:
+            self._send_json(
+                {"error": "Remote access can only be started or stopped on the host device"},
+                status=403,
+            )
+            return False
+        if path.startswith("/api/") and path not in {"/api/health", "/api/remote/pair"}:
+            if not remote_mgr.is_authorized(self.headers):
+                self._send_json(
+                    {"error": "Remote pairing PIN or session token required", "auth_required": True},
+                    status=401,
+                )
+                return False
+        return True
+
+    def _read_optional_json_body(self):
+        try:
+            content_length = int(self.headers.get("Content-Length", 0))
+        except (TypeError, ValueError):
+            raise ValueError("Invalid Content-Length")
+        if content_length == 0:
+            return {}
+        return self._read_json_body()
+
+    def _run_compare_target(self, target, prompt):
+        start = time.perf_counter()
+        reply = ""
+        error_text = None
+        try:
+            if hasattr(self.brain, "respond_for_target"):
+                reply = self.brain.respond_for_target(prompt, target=target)
+            else:
+                reply = self.brain.respond(f"[Target: {target}]\n{prompt}", private_mode=True)
+        except Exception as error:
+            error_text = str(error)
+        latency_ms = round((time.perf_counter() - start) * 1000.0, 1)
+        tokens = self.estimate_tokens(reply) if reply else 0
+        tps = round(tokens / max(latency_ms / 1000.0, 0.001), 1) if tokens > 0 else 0.0
+        return {
+            "target": target,
+            "response": reply,
+            "latency_ms": latency_ms,
+            "tokens": tokens,
+            "tokens_per_sec": tps,
+            "error": error_text,
+        }
 
     @staticmethod
     def _build_coding_prompt(user_message, context_text, small_model=False):
@@ -76,6 +145,8 @@ class ServerRoutesMixin:
     def do_GET(self):
         parsed_path = urlparse(self.path)
         path_parts = [part for part in parsed_path.path.strip("/").split("/") if part]
+        if not self._enforce_remote_auth(parsed_path.path):
+            return
 
         if parsed_path.path == "/":
             self._serve_static_file(self.UI_FILE, "text/html")
@@ -240,11 +311,33 @@ class ServerRoutesMixin:
             self._send_json(payload)
             return
 
+        if parsed_path.path == "/api/benchmark/history":
+            runner = self._get_benchmark_runner()
+            history = list(reversed(runner.load_history()))
+            hardware = get_hardware_profile(self._get_model_manager().models_dir)
+            self._send_json({"history": history, "hardware": hardware})
+            return
+
+        if parsed_path.path == "/api/remote/status":
+            status = self._get_remote_manager().get_status()
+            if getattr(self, "remote_auth_manager", None) is not None:
+                status = {
+                    "active": status["active"],
+                    "url": status["url"],
+                    "lan_ip": status["lan_ip"],
+                    "port": status["port"],
+                    "paired": True,
+                }
+            self._send_json(status)
+            return
+
         self._send_json({"error": "Not Found"}, status=404)
 
     def do_POST(self):
         parsed_path = urlparse(self.path)
         path_parts = [part for part in parsed_path.path.strip("/").split("/") if part]
+        if not self._enforce_remote_auth(parsed_path.path):
+            return
 
         if parsed_path.path == "/api/chat":
             try:
@@ -529,6 +622,103 @@ class ServerRoutesMixin:
             self._send_json({"edit": rejected, "status": "rejected"})
             return
 
+        if parsed_path.path == "/api/compare":
+            try:
+                data = self._read_json_body()
+                prompt = data.get("prompt", "")
+                if not isinstance(prompt, str) or not prompt.strip():
+                    raise ValueError("prompt must be a non-empty string")
+                targets = data.get("targets")
+                if (
+                    not isinstance(targets, list)
+                    or len(targets) != 2
+                    or not all(isinstance(t, str) and t.strip() for t in targets)
+                ):
+                    raise ValueError("targets must be a list of 2 non-empty strings")
+                cleaned_prompt = prompt.strip()
+                cleaned_targets = [t.strip() for t in targets]
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futures = [
+                    pool.submit(self._run_compare_target, target, cleaned_prompt)
+                    for target in cleaned_targets
+                ]
+                results = [future.result() for future in futures]
+            self._send_json({"prompt": cleaned_prompt, "results": results})
+            return
+
+        if parsed_path.path == "/api/benchmark/run":
+            try:
+                data = self._read_optional_json_body()
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            model_name = str(
+                data.get("model")
+                or self._get_model_manager().get_active_model()
+                or (getattr(self.brain, "last_provider", None) if self.brain else None)
+                or "local"
+            )
+
+            def _gen(prompt_text):
+                return self.brain.respond(prompt_text, private_mode=True)
+
+            payload = self._get_benchmark_runner().run(
+                _gen,
+                model_name=model_name,
+                models_dir=self._get_model_manager().models_dir,
+            )
+            self._send_json(payload)
+            return
+
+        if parsed_path.path == "/api/remote/start":
+            try:
+                data = self._read_optional_json_body()
+                req_port = int(data.get("port", 0))
+                bind_host = data.get("bind_host")
+                if bind_host is not None and not isinstance(bind_host, str):
+                    raise ValueError("bind_host must be a string")
+                status = self._get_remote_manager().start(
+                    type(self),
+                    port=req_port,
+                    bind_host=bind_host,
+                )
+            except (ValueError, OSError) as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            self._send_json(status)
+            return
+
+        if parsed_path.path == "/api/remote/stop":
+            status = self._get_remote_manager().stop()
+            self._send_json(status)
+            return
+
+        if parsed_path.path == "/api/remote/pair":
+            try:
+                data = self._read_json_body()
+                pin = str(data.get("pin", "")).strip()
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            mgr = getattr(self, "remote_auth_manager", None) or self._get_remote_manager()
+            token = mgr.verify_pin(pin)
+            if not token:
+                self._send_json({"error": "Invalid pairing PIN"}, status=401)
+                return
+            cookie_val = (
+                f"helx_remote_session={token}; HttpOnly; SameSite=Strict; Path=/"
+            )
+            self._send_json(
+                {"paired": True, "token": token},
+                status=200,
+                extra_headers={"Set-Cookie": cookie_val},
+            )
+            return
+
         if parsed_path.path == "/api/tts":
             try:
                 data = self._read_json_body()
@@ -594,6 +784,8 @@ class ServerRoutesMixin:
     def do_PUT(self):
         parsed_path = urlparse(self.path)
         path_parts = [part for part in parsed_path.path.strip("/").split("/") if part]
+        if not self._enforce_remote_auth(parsed_path.path):
+            return
 
         if (
             len(path_parts) == 4
@@ -608,6 +800,8 @@ class ServerRoutesMixin:
     def do_DELETE(self):
         parsed_path = urlparse(self.path)
         path_parts = [part for part in parsed_path.path.strip("/").split("/") if part]
+        if not self._enforce_remote_auth(parsed_path.path):
+            return
 
         if len(path_parts) == 3 and path_parts[:2] == ["api", "conversations"]:
             try:

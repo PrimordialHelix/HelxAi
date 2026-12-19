@@ -25,6 +25,9 @@
       <nav class="topbar-tabs" role="tablist" aria-label="Primary sections">
         <button class="top-tab is-active" type="button" data-tab="chat" role="tab" aria-selected="true">Chat</button>
         <button class="top-tab" type="button" data-tab="voice" role="tab" aria-selected="false">Voice</button>
+        <button class="top-tab" type="button" data-tab="compare" role="tab" aria-selected="false">Compare</button>
+        <button class="top-tab" type="button" data-tab="benchmark" role="tab" aria-selected="false">Benchmark</button>
+        <button class="top-tab" type="button" data-tab="remote" role="tab" aria-selected="false">Remote</button>
         <button class="top-tab" type="button" data-tab="models" role="tab" aria-selected="false">Models</button>
         <button class="top-tab" type="button" data-tab="settings" role="tab" aria-selected="false">Settings</button>
       </nav>
@@ -292,6 +295,126 @@
             <button class="ghost-btn" id="sttTestBtn" type="button">Run STT Check</button>
           </div>
           <div class="mono muted-note" id="sttTestResult"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-view studio-subview" id="compareTabView" aria-label="Side-by-side model compare" hidden>
+      <div class="subview-container">
+        <div class="subview-header-inline">
+          <h1 class="section-heading">Model Compare</h1>
+          <span class="mono muted-note" id="compareStatusNote">Run the same prompt concurrently across two targets.</span>
+        </div>
+
+        <form class="compare-prompt-bar" id="compareForm">
+          <input class="flex-input" id="comparePromptInput" type="text" placeholder="Enter a prompt to test side by side..." aria-label="Compare prompt">
+          <button class="primary-btn" id="compareRunBtn" type="submit">Run Compare</button>
+        </form>
+
+        <div class="compare-grid">
+          <article class="compare-column">
+            <div class="compare-col-header">
+              <select class="compact-select" id="compareTargetA" aria-label="Left comparison target"></select>
+              <div class="compare-metrics" id="compareMetricsA"></div>
+            </div>
+            <div class="compare-output" id="compareOutputA">
+              <span class="muted-note">Output A will appear here.</span>
+            </div>
+          </article>
+
+          <article class="compare-column">
+            <div class="compare-col-header">
+              <select class="compact-select" id="compareTargetB" aria-label="Right comparison target"></select>
+              <div class="compare-metrics" id="compareMetricsB"></div>
+            </div>
+            <div class="compare-output" id="compareOutputB">
+              <span class="muted-note">Output B will appear here.</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-view studio-subview" id="benchmarkTabView" aria-label="Local performance benchmark" hidden>
+      <div class="subview-container">
+        <div class="subview-header-inline">
+          <div>
+            <h1 class="section-heading">Local Benchmark</h1>
+            <div class="mono muted-note" id="benchHardwareSummary">Detecting hardware...</div>
+          </div>
+          <div class="inline-actions">
+            <span class="mono muted-note" id="benchStatusText"></span>
+            <button class="primary-btn" id="benchRunBtn" type="button">Run Benchmark</button>
+          </div>
+        </div>
+
+        <div class="bench-kpi-row" id="benchKpiRow"></div>
+
+        <div class="settings-card">
+          <h2 class="settings-card-title">Latest Prompt Breakdown</h2>
+          <div class="bench-prompts-list" id="benchPromptsList">
+            <span class="muted-note">Run a benchmark to measure TTFT, total latency, and tokens/sec.</span>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <h2 class="settings-card-title">Benchmark History</h2>
+          <div class="bench-table-wrap">
+            <table class="bench-table" id="benchHistoryTable">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Model</th>
+                  <th>TTFT</th>
+                  <th>Latency</th>
+                  <th>Tok/s</th>
+                  <th>RAM / VRAM</th>
+                </tr>
+              </thead>
+              <tbody id="benchHistoryBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-view studio-subview" id="remoteTabView" aria-label="Same Wi-Fi remote access" hidden>
+      <div class="centered-panel">
+        <div class="subview-header-inline">
+          <h1 class="section-heading">Same Wi-Fi Remote</h1>
+          <span class="mono muted-note" id="remoteStatusBadge">OFF (127.0.0.1 only)</span>
+        </div>
+
+        <div class="settings-card">
+          <h2 class="settings-card-title">Host Controls</h2>
+          <p class="muted-note">Remote access is disabled by default. Starting it binds a PIN-protected listener on your local Wi-Fi IPv4 address only.</p>
+          <div class="inline-actions">
+            <button class="primary-btn" id="remoteStartBtn" type="button">Start Same Wi-Fi Remote</button>
+            <button class="stop-btn" id="remoteStopBtn" type="button" hidden>Stop Remote</button>
+          </div>
+          <div class="remote-active-panel" id="remoteActivePanel" hidden>
+            <div class="remote-qr-box" id="remoteQrBox" aria-label="Pairing QR code"></div>
+            <div class="remote-details">
+              <div class="kv-row">
+                <span class="kv-key">LAN URL</span>
+                <span class="mono" id="remoteUrlText"></span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">6-Digit Pairing PIN</span>
+                <strong class="mono remote-pin" id="remotePinText"></strong>
+              </div>
+              <span class="muted-note">Every remote API request requires this PIN or paired session cookie.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <h2 class="settings-card-title">Pair This Browser / Phone</h2>
+          <div class="inline-actions">
+            <input class="flex-input mono" id="remotePairPinInput" type="text" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit PIN" aria-label="Pairing PIN">
+            <button class="ghost-btn" id="remotePairBtn" type="button">Pair Device</button>
+          </div>
+          <div class="mono muted-note" id="remotePairResult"></div>
         </div>
       </div>
     </section>
