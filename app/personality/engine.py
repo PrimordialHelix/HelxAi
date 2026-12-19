@@ -3,6 +3,7 @@ import random
 from pathlib import Path
 
 from brain.emotion_detector import EmotionDetector
+
 from personality.tone_scaler import ToneScaler
 
 
