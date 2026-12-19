@@ -9,7 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from helxai import cli, config, desktop
+from helxai import cli, desktop
+from helxai.core import config
 from helxai.server.app import HelxHTTPRequestHandler
 
 
