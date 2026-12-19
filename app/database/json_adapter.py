@@ -232,27 +232,33 @@ class JSONDatabaseAdapter(DatabaseInterface):
         """Add a message to a conversation."""
         if not self._connected:
             raise ConnectionError("Database not connected")
-        
+
         try:
             async with self._lock:
-                conversation = await self.get_conversation(conversation_id)
+                conversation = self._conversations_cache.get(conversation_id)
+                if not conversation:
+                    await self._load_conversations()
+                    conversation = self._conversations_cache.get(conversation_id)
                 if not conversation:
                     raise QueryError(f"Conversation {conversation_id} not found")
-                
+
                 if not message.id:
                     message.id = generate_id()
-                
+
                 if not message.timestamp:
                     message.timestamp = datetime.now()
-                
+
                 if not conversation.messages:
                     conversation.messages = []
                 conversation.messages.append(message)
-                
-                await self.update_conversation(conversation)
-                
+                conversation.updated_at = datetime.now()
+
+                validate_conversation(conversation)
+                self._conversations_cache[conversation.id] = conversation
+                await self._save_conversations()
+
                 return True
-                
+
         except Exception as e:
             logger.error(f"Error adding message to conversation {conversation_id}: {e}")
             raise QueryError(f"Failed to add message: {e}")

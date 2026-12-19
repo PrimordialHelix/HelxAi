@@ -10,11 +10,32 @@ from app.helx_server import HelxHTTPRequestHandler
 from memory.conversation_store import ConversationStore
 
 
+class _StubBrain:
+    last_provider = "local"
+
+    def get_provider_status(self):
+        return {
+            "current_provider": "local",
+            "available_providers": [("local", True)],
+        }
+
+
+class _StubOrchestrator:
+    last_trace = {"route": [], "avatar_state": {}}
+
+
 def test_server(tmp_path):
     store = ConversationStore(tmp_path / "conversations.json")
+    stub_brain = _StubBrain()
+    stub_orchestrator = _StubOrchestrator()
 
     class LocalTestHandler(HelxHTTPRequestHandler):
         conversation_store_instance = store
+        orchestrator_instance = stub_orchestrator
+
+        @classmethod
+        def _get_brain(cls, session_key="global"):
+            return stub_brain
 
         def log_message(self, format, *args):
             return
