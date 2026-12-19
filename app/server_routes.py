@@ -153,6 +153,8 @@ class ServerRoutesMixin:
                     return
 
                 self._send_json(result)
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
             except Exception as error:
                 logging.exception("chat_endpoint_error error=%s", error)
                 traceback.print_exc()
@@ -198,6 +200,8 @@ class ServerRoutesMixin:
                     time.sleep(0.01)
                 self._write_sse_event("done", result)
                 self.close_connection = True
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
             except Exception as error:
                 try:
                     self._write_sse_event(
@@ -213,7 +217,11 @@ class ServerRoutesMixin:
             if not self.conversation_store:
                 self._send_json({"error": "Conversation store unavailable"}, status=503)
                 return
-            data = self._read_json_body()
+            try:
+                data = self._read_json_body()
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
             title = data.get("title")
             conversation = self.conversation_store.create_conversation(
                 title=title, is_private=bool(data.get("is_private", False))
