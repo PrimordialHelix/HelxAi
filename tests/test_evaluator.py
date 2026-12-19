@@ -4,10 +4,11 @@ from evaluator.judge import StrictJudge
 from evaluator.question_generator import QuestionGenerator
 
 _PASSING_MATH_REPLY = (
-    "What is 15 percent of 240? First, convert 15 percent to the decimal 0.15. "
-    "Next, multiply 0.15 by 240 step-by-step: 10 percent of 240 is 24, and 5 percent of 240 is 12. "
-    "Then add 24 and 12 together to get 36. Therefore, 15 percent of 240 is 36. "
-    "Checking the calculation again confirms 0.15 * 240 equals 36 with no rounding error."
+    "36 is the answer to what is 15 percent of 240? "
+    "First, we work through this step-by-step by splitting fifteen percent into ten percent and five percent. "
+    "Next, ten percent of two hundred forty is twenty-four, and five percent is twelve. "
+    "Therefore, adding twenty-four and twelve gives 36. "
+    "Checking the arithmetic again confirms the result is 36."
 )
 
 
@@ -25,6 +26,7 @@ def test_strict_judge_classifies_and_scores_responses():
     }
     good = judge.evaluate_response(question, _PASSING_MATH_REPLY, time_taken=1.2)
     assert good["status"] == "CORRECT"
+    assert good["scores"]["stability"] == 5.0
     assert good["has_fallback"] is False
     assert good["avg_score"] >= 4.0
 
@@ -73,6 +75,8 @@ def test_system_improver_records_failures_in_tmp_path(monkeypatch, tmp_path):
 def test_evaluation_loop_single_iteration_offline(monkeypatch, tmp_path):
     monkeypatch.setattr(EvaluationLoop, "_ensure_server_running", lambda self: None)
     monkeypatch.setattr("evaluator.core.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr("evaluator.improver_fixes.fix_provider_health", lambda: None)
+    monkeypatch.setattr("evaluator.improver_fixes.fix_helx_timeouts", lambda: None)
 
     loop = EvaluationLoop(max_iter=1)
     loop.improver.log_file = str(tmp_path / "improvements.json")
