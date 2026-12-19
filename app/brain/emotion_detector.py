@@ -1,11 +1,12 @@
 import re
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 
 class EmotionDetector:
     """Phrase-aware emotion detection with intensity scoring and mixed emotions."""
 
-    def __init__(self):
+    def __init__(self, data: Optional[Dict] = None):
+        self.data = data or {}
         self.emotion_keywords: Dict[str, List[str]] = {
             "lonely": [
                 "lonely",
@@ -143,6 +144,16 @@ class EmotionDetector:
             r"\baren't\b",
             r"\bdon't\b",
         )
+        custom_keywords = self.data.get("emotion_keywords")
+        if isinstance(custom_keywords, dict):
+            for emotion, keywords in custom_keywords.items():
+                if not isinstance(keywords, list):
+                    continue
+                existing = self.emotion_keywords.setdefault(emotion, [])
+                for word in keywords:
+                    lowered_word = str(word).lower()
+                    if lowered_word not in existing:
+                        existing.append(lowered_word)
 
     def _contains_phrase(self, lower: str, phrase: str) -> bool:
         if " " in phrase:
@@ -256,3 +267,10 @@ class EmotionDetector:
             "mixed_emotions": mixed_emotions[:2],
             "emotion_scores": {emotion: round(score, 2) for emotion, score in ranked[:4]},
         }
+
+    def detect(self, user_input: str) -> Tuple[str, int]:
+        result = self.detect_emotion(user_input)
+        emotion = str(result.get("emotion", "neutral"))
+        if emotion == "neutral":
+            return "neutral", 0
+        return emotion, int(result.get("intensity", 1))

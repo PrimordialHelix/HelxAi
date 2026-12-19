@@ -2,7 +2,7 @@ import json
 import random
 from pathlib import Path
 
-from personality.emotion_detector import EmotionDetector
+from brain.emotion_detector import EmotionDetector
 from personality.tone_scaler import ToneScaler
 
 
