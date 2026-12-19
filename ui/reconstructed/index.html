@@ -141,7 +141,7 @@
       let currentModeLabel = "HELX";
       const STORAGE_KEY = "helx-chat-state";
       const MESSAGE_STORAGE_KEY = "helx_messages";
-      const API_BASE = window.__HELX_API_BASE__ || "http://127.0.0.1:8080";
+      const API_BASE = window.__HELX_API_BASE__ || (window.location.origin.startsWith("http") ? window.location.origin : "http://127.0.0.1:8080");
       const apiUrl = (path) => `${API_BASE}${path}`;
 
       const setStatus = (text) => {
@@ -194,8 +194,8 @@
 
       const persistState = () => {
         const payload = {
-          messages,
-          conversationId,
+          messages: isPrivate ? [] : messages,
+          conversationId: isPrivate ? null : conversationId,
           isPrivate,
           webSearchEnabled,
           currentUserLabel,
@@ -205,6 +205,10 @@
       };
 
       const saveMessages = () => {
+        if (isPrivate) {
+          window.localStorage.removeItem(MESSAGE_STORAGE_KEY);
+          return;
+        }
         window.localStorage.setItem(MESSAGE_STORAGE_KEY, JSON.stringify(messages));
       };
 
@@ -503,8 +507,12 @@
           if (!data) return;
           const payload = JSON.parse(data);
           if (eventType === "chunk") {
-            fullText += payload;
-            updateMessage(aiMessageId, fullText);
+            if (payload === "Helx is thinking..." && !fullText) {
+              updateMessage(aiMessageId, payload);
+            } else {
+              fullText += payload;
+              updateMessage(aiMessageId, fullText);
+            }
           } else if (eventType === "done") {
             updateMessage(aiMessageId, payload.response || fullText);
             applyResponseProfile(payload, message);
@@ -728,22 +736,23 @@
           if (!response.ok) throw new Error("Status unavailable");
           return response.json();
         })
-        .then(async () => {
-          setStatus("Connected");
+        .then(async (statusData) => {
+          const activeModel = statusData && statusData.model ? ` (${statusData.model})` : "";
+          setStatus(`Connected${activeModel}`);
           const savedStateRaw = window.localStorage.getItem(STORAGE_KEY);
           if (savedStateRaw) {
             try {
               const savedState = JSON.parse(savedStateRaw);
-              messages = normalizeMessages(savedState.messages);
-              conversationId = savedState.conversationId || null;
               isPrivate = Boolean(savedState.isPrivate);
+              messages = isPrivate ? [] : normalizeMessages(savedState.messages);
+              conversationId = isPrivate ? null : (savedState.conversationId || null);
               webSearchEnabled = Boolean(savedState.webSearchEnabled);
               currentUserLabel = savedState.currentUserLabel || currentUserLabel;
               currentModeLabel = savedState.currentModeLabel || currentModeLabel;
               privateToggle.checked = isPrivate;
               webSearchToggle.checked = webSearchEnabled;
               syncProfileFooter();
-              if (conversationId) {
+              if (!isPrivate && conversationId) {
                 await loadConversation(conversationId);
               } else if (messages.length) {
                 renderMessages();
