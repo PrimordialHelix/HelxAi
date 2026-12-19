@@ -28,6 +28,23 @@ class ServerHelpersMixin:
                 return False
             raise
 
+    def _serve_static_file(self, file_path, content_type):
+        try:
+            payload = file_path.read_bytes()
+        except OSError:
+            self._send_json({"error": "Asset not found"}, status=404)
+            return
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", f"{content_type}; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self._apply_cors_headers()
+            self.end_headers()
+            self._safe_write_bytes(payload)
+        except OSError as error:
+            if not self._is_client_disconnect(error):
+                raise
+
     def _send_json(self, payload, status=200):
         try:
             self.send_response(status)
@@ -75,20 +92,23 @@ class ServerHelpersMixin:
                 self._sse_headers_sent = True
             data = json.dumps(payload, ensure_ascii=False)
             if not self._safe_write_bytes(f"event: {event_type}\n".encode("utf-8")):
-                return
+                return False
             if not self._safe_write_bytes(f"data: {data}\n\n".encode("utf-8")):
-                return
+                return False
             try:
                 self.wfile.flush()
             except OSError as flush_error:
                 if self._is_client_disconnect(flush_error):
                     logging.debug("Client disconnected during flush.")
                     self.close_connection = True
-                    return
+                    return False
                 raise
+            return True
         except OSError as error:
-            if not self._is_client_disconnect(error):
-                raise
+            if self._is_client_disconnect(error):
+                self.close_connection = True
+                return False
+            raise
 
     def _conversation_summary(self, conversation):
         return {

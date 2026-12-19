@@ -5,6 +5,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 import requests
 
+import helxai.server.routes as routes_module
 from helxai.memory.conversation_store import ConversationStore
 from helxai.orchestrator.master_orchestrator import HelxMasterOrchestrator
 from helxai.server.app import HelxHTTPRequestHandler
@@ -12,15 +13,15 @@ from helxai.server.app import HelxHTTPRequestHandler
 
 class _StubUsageTracker:
     def get_status(self):
-        return {"total": {}}
+        return {"total": {"local": 42}}
 
     def get_usage_stats(self):
-        return {"total": {}}
+        return {"total": {"local": 42}}
 
 
 class _StubLongTermMemory:
     def get_memory(self):
-        return {}
+        return {"user_name": "Studio Tester"}
 
 
 class _StubBrain:
@@ -32,7 +33,13 @@ class _StubBrain:
         self.preferred_response_style = "short"
         self.long_term_memory = _StubLongTermMemory()
 
-    def respond(self, user_input, conversation_history=None, private_mode=False, force_web_search=False):
+    def respond(
+        self,
+        user_input,
+        conversation_history=None,
+        private_mode=False,
+        force_web_search=False,
+    ):
         return f"Streamed reply for: {user_input}"
 
     def get_provider_status(self):
@@ -79,10 +86,66 @@ def route_server(tmp_path):
         thread.join(timeout=5)
 
 
+def test_static_ui_assets_served_with_expected_mime_types(route_server):
+    index_res = requests.get(f"{route_server}/", timeout=5)
+    assert index_res.status_code == 200
+    assert "text/html" in index_res.headers["Content-Type"]
+    assert '<script src="app.js"></script>' in index_res.text
+
+    css_res = requests.get(f"{route_server}/styles.css", timeout=5)
+    assert css_res.status_code == 200
+    assert "text/css" in css_res.headers["Content-Type"]
+    assert "--bg-canvas" in css_res.text
+
+    js_res = requests.get(f"{route_server}/app.js", timeout=5)
+    assert js_res.status_code == 200
+    assert "application/javascript" in js_res.headers["Content-Type"]
+    assert "/api/chat/stream" in js_res.text
+
+    unknown_get = requests.get(f"{route_server}/pyproject.toml", timeout=5)
+    assert unknown_get.status_code == 404
+
+
+def test_studio_status_and_inspector_endpoints(route_server, monkeypatch):
+    status_res = requests.get(f"{route_server}/api/status", timeout=5)
+    assert status_res.status_code == 200
+    status_body = status_res.json()
+    assert status_body["status"] == "ok"
+    assert status_body["model"] == "local"
+    assert status_body["tokens"] == 42
+    assert status_body["provider_status"]["current_provider"] == "local"
+    assert status_body["profile"]["user_label"] == "Studio Tester"
+    assert isinstance(status_body["route"], list)
+
+    voice_res = requests.get(f"{route_server}/api/voice/status", timeout=5)
+    assert voice_res.status_code == 200
+    voice_body = voice_res.json()
+    assert "voice_input" in voice_body
+    assert "voice_output" in voice_body
+
+    orch_res = requests.get(f"{route_server}/api/orchestrator/status", timeout=5)
+    assert orch_res.status_code == 200
+    assert orch_res.json()["status"] == "ok"
+    assert isinstance(orch_res.json()["last_trace"], dict)
+
+    monkeypatch.setattr(
+        routes_module,
+        "speak_text",
+        lambda text, blocking=False: {"spoken": True, "text": text, "blocking": blocking},
+    )
+    tts_res = requests.post(
+        f"{route_server}/api/tts",
+        json={"text": "hello", "blocking": False},
+        timeout=5,
+    )
+    assert tts_res.status_code == 200
+    assert tts_res.json() == {"spoken": True, "text": "hello", "blocking": False}
+
+
 def test_chat_stream_emits_chunk_and_done_events(route_server):
     response = requests.post(
         f"{route_server}/api/chat/stream",
-        json={"message": "hello stream"},
+        json={"message": "hello stream", "mode": "planner"},
         timeout=5,
     )
     assert response.status_code == 200
@@ -100,9 +163,46 @@ def test_chat_stream_emits_chunk_and_done_events(route_server):
     event_types = [event_type for event_type, _ in events]
     assert "chunk" in event_types
     assert event_types[-1] == "done"
+
+    streamed_text = "".join(payload for etype, payload in events if etype == "chunk")
+    assert "Helx is thinking" not in streamed_text
+    assert "Streamed reply for: hello stream" in streamed_text
+
     done_payload = events[-1][1]
     assert done_payload["status"] == "success"
+    assert done_payload["mode"] == "planner"
+    assert isinstance(done_payload["route"], list)
+    assert isinstance(done_payload["latency_ms"], (int, float))
     assert "Streamed reply for: hello stream" in done_payload["response"]
+
+
+def test_private_chat_is_isolated_from_conversation_history(route_server):
+    stream_res = requests.post(
+        f"{route_server}/api/chat/stream",
+        json={"message": "secret prompt", "private_chat": True},
+        timeout=5,
+    )
+    assert stream_res.status_code == 200
+
+    done_payload = None
+    current_event = None
+    for line in stream_res.text.splitlines():
+        if line.startswith("event: "):
+            current_event = line.split("event: ", 1)[1].strip()
+        elif line.startswith("data: ") and current_event == "done":
+            done_payload = json.loads(line.split("data: ", 1)[1])
+
+    assert done_payload is not None
+    private_id = done_payload["conversation"]["id"]
+    assert done_payload["conversation"]["is_private"] is True
+
+    listing = requests.get(f"{route_server}/api/conversations", timeout=5)
+    assert listing.status_code == 200
+    listed_ids = [item["id"] for item in listing.json()["conversations"]]
+    assert private_id not in listed_ids
+
+    direct_get = requests.get(f"{route_server}/api/conversations/{private_id}", timeout=5)
+    assert direct_get.status_code == 404
 
 
 def test_conversation_rename_and_delete(route_server):
@@ -138,7 +238,7 @@ def test_conversation_rename_and_delete(route_server):
     assert missing.status_code == 404
 
 
-def test_malformed_json_and_unknown_routes(route_server):
+def test_malformed_json_invalid_ids_and_unknown_routes(route_server):
     bad_chat = requests.post(
         f"{route_server}/api/chat",
         data="{invalid-json",
@@ -147,6 +247,20 @@ def test_malformed_json_and_unknown_routes(route_server):
     )
     assert bad_chat.status_code == 400
     assert "valid UTF-8 JSON" in bad_chat.json()["error"]
+
+    non_string_msg = requests.post(
+        f"{route_server}/api/chat",
+        json={"message": 12345},
+        timeout=5,
+    )
+    assert non_string_msg.status_code == 400
+
+    empty_msg = requests.post(
+        f"{route_server}/api/chat/stream",
+        json={"message": "   "},
+        timeout=5,
+    )
+    assert empty_msg.status_code == 400
 
     bad_stream = requests.post(
         f"{route_server}/api/chat/stream",
@@ -164,6 +278,27 @@ def test_malformed_json_and_unknown_routes(route_server):
         timeout=5,
     )
     assert bad_conv.status_code == 400
+
+    bad_rename_id = requests.put(
+        f"{route_server}/api/conversations/not-an-int/rename",
+        json={"title": "Valid"},
+        timeout=5,
+    )
+    assert bad_rename_id.status_code == 400
+
+    bad_delete_id = requests.delete(
+        f"{route_server}/api/conversations/not-an-int",
+        timeout=5,
+    )
+    assert bad_delete_id.status_code == 400
+
+    bad_tts = requests.post(
+        f"{route_server}/api/tts",
+        data="{broken",
+        headers={"Content-Type": "application/json"},
+        timeout=5,
+    )
+    assert bad_tts.status_code == 400
 
     unknown = requests.post(f"{route_server}/api/does-not-exist", json={}, timeout=5)
     assert unknown.status_code == 404

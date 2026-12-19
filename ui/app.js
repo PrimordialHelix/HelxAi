@@ -1,668 +1,923 @@
 (() => {
-  const chatContainer = document.getElementById("chatContainer");
-  const chatForm = document.getElementById("chatForm");
-  const input = document.getElementById("project-question");
-  const statusLine = document.getElementById("statusLine");
-  const suggestionButtons = Array.from(document.querySelectorAll(".suggestion-chip"));
-  const clearChatButton = document.getElementById("clearChatButton");
-  const renameChatButton = document.getElementById("renameChatButton");
-  const newChatSidebarButton = document.getElementById("newChatSidebarButton");
-  const privateToggle = document.getElementById("privateToggle");
-  const voiceButton = document.getElementById("voiceButton");
-  const stopVoiceButton = document.getElementById("stopVoiceButton");
-  const webSearchToggle = document.getElementById("webSearchToggle");
-  const recentList = document.getElementById("recentList");
-  const sidebarSearchInput = document.getElementById("sidebarSearchInput");
-  const profileName = document.getElementById("profileName");
-  const profileSubtitle = document.getElementById("profileSubtitle");
-  const profileAvatar = document.getElementById("profileAvatar");
-  const calculatorButton = document.getElementById("calculatorButton");
-  const flappyBirdButton = document.getElementById("flappyBirdButton");
-  const alarmButton = document.getElementById("alarmButton");
-
-  let messages = [];
-  let conversationId = null;
-  let isPrivate = false;
-  let isSending = false;
-  let lastUserMessage = "";
-  let sendTimeout = null;
-  let recognition = null;
-  let mediaStream = null;
-  let webSearchEnabled = false;
-  let recentConversations = [];
-  let currentUserLabel = "HelxAI User";
-  let currentModeLabel = "HELX";
-  const STORAGE_KEY = "helx-chat-state";
-  const MESSAGE_STORAGE_KEY = "helx_messages";
-  const API_BASE = window.__HELX_API_BASE__ || (window.location.origin.startsWith("http") ? window.location.origin : "http://127.0.0.1:8080");
-  const apiUrl = (path) => `${API_BASE}${path}`;
-
-  const setStatus = (text) => {
-    statusLine.textContent = text;
+  const state = {
+    conversations: [],
+    activeConversationId: null,
+    privateMode: false,
+    mode: "normal",
+    voiceSupported: false,
+    voiceEnabled: false,
+    streaming: false,
+    abortController: null,
+    filterQuery: "",
+    editingConversationId: null,
+    totalTokens: 0,
   };
 
-  const escapeHtml = (text) =>
-    String(text || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#039;");
-
-  const scrollToBottom = () => {
-    requestAnimationFrame(() => {
-      chatContainer.scrollTop = chatContainer.scrollHeight;
-    });
+  const dom = {
+    shell: document.getElementById("studioShell"),
+    conversationList: document.getElementById("conversationList"),
+    conversationSearch: document.getElementById("conversationSearch"),
+    sidebarPrivateBadge: document.getElementById("sidebarPrivateBadge"),
+    newChatBtn: document.getElementById("newChatBtn"),
+    toggleSidebarBtn: document.getElementById("toggleSidebarBtn"),
+    toggleInspectorBtn: document.getElementById("toggleInspectorBtn"),
+    refreshInspectorBtn: document.getElementById("refreshInspectorBtn"),
+    statusDot: document.getElementById("statusDot"),
+    modelLabel: document.getElementById("modelLabel"),
+    tokenCounter: document.getElementById("tokenCounter"),
+    privateToggleBtn: document.getElementById("privateToggleBtn"),
+    privateDot: document.getElementById("privateDot"),
+    chatCanvas: document.getElementById("chatCanvas"),
+    chatStream: document.getElementById("chatStream"),
+    emptyState: document.getElementById("emptyState"),
+    errorBanner: document.getElementById("errorBanner"),
+    errorText: document.getElementById("errorText"),
+    dismissErrorBtn: document.getElementById("dismissErrorBtn"),
+    composerForm: document.getElementById("composerForm"),
+    promptInput: document.getElementById("promptInput"),
+    sendBtn: document.getElementById("sendBtn"),
+    stopBtn: document.getElementById("stopBtn"),
+    voiceToggleBtn: document.getElementById("voiceToggleBtn"),
+    voiceLabel: document.getElementById("voiceLabel"),
+    modeButtons: Array.from(document.querySelectorAll(".mode-btn")),
+    starterCards: Array.from(document.querySelectorAll(".starter-card")),
+    inspectorActiveProvider: document.getElementById("inspectorActiveProvider"),
+    providerList: document.getElementById("providerList"),
+    inspectorLatency: document.getElementById("inspectorLatency"),
+    routeTraceList: document.getElementById("routeTraceList"),
+    inspectorUser: document.getElementById("inspectorUser"),
+    inspectorProfileMode: document.getElementById("inspectorProfileMode"),
+    inspectorPersistence: document.getElementById("inspectorPersistence"),
   };
 
-  const createMessageId = () => `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-
-  const profileInitials = (name) => {
-    const words = String(name || "HelxAI User").trim().split(/\s+/).filter(Boolean);
-    return words.slice(0, 2).map((word) => word[0].toUpperCase()).join("") || "HU";
-  };
-
-  const syncProfileFooter = () => {
-    profileName.textContent = currentUserLabel;
-    profileSubtitle.textContent = currentModeLabel;
-    profileAvatar.textContent = profileInitials(currentUserLabel);
-  };
-
-  const extractUserIdentity = (text) => {
-    const lowered = String(text || "").trim().toLowerCase();
-    const explicitName = lowered.match(/\b(?:my name is|call me)\s+([a-z][a-z0-9 _-]{1,40})\b/);
-    if (explicitName) {
-      return explicitName[1].trim().replace(/\b\w/g, (letter) => letter.toUpperCase());
+  function clearChildren(element) {
+    while (element.firstChild) {
+      element.removeChild(element.firstChild);
     }
-    if (lowered === "i am user" || lowered === "user") {
-      currentModeLabel = "User Mode";
-      return "Priti";
-    }
-    if (lowered === "i am primordialhelx" || lowered === "primordialhelx") {
-      currentModeLabel = "PrimordialHelx";
-      return "PrimordialHelx";
-    }
-    return "";
-  };
+  }
 
-  const persistState = () => {
-    const payload = {
-      messages: isPrivate ? [] : messages,
-      conversationId: isPrivate ? null : conversationId,
-      isPrivate,
-      webSearchEnabled,
-      currentUserLabel,
-      currentModeLabel
+  function showError(message) {
+    dom.errorText.textContent = message || "Request failed.";
+    dom.errorBanner.hidden = false;
+  }
+
+  function hideError() {
+    dom.errorBanner.hidden = true;
+    dom.errorText.textContent = "";
+  }
+
+  function scrollToBottom() {
+    dom.chatCanvas.scrollTop = dom.chatCanvas.scrollHeight;
+  }
+
+  function resizeTextarea() {
+    dom.promptInput.style.height = "auto";
+    dom.promptInput.style.height = Math.min(dom.promptInput.scrollHeight, 180) + "px";
+  }
+
+  function setStreaming(isStreaming) {
+    state.streaming = isStreaming;
+    dom.sendBtn.hidden = isStreaming;
+    dom.sendBtn.disabled = isStreaming;
+    dom.stopBtn.hidden = !isStreaming;
+    dom.promptInput.disabled = isStreaming;
+  }
+
+  async function apiJson(url, options) {
+    const response = await fetch(url, options);
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch (_err) {
+      payload = null;
+    }
+    if (!response.ok) {
+      const detail = (payload && payload.error) || ("HTTP " + response.status);
+      throw new Error(detail);
+    }
+    return payload;
+  }
+
+  function copyText(text, button) {
+    const finish = () => {
+      const original = button.textContent;
+      button.textContent = "Copied";
+      window.setTimeout(() => {
+        button.textContent = original;
+      }, 1400);
     };
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-  };
 
-  const saveMessages = () => {
-    if (isPrivate) {
-      window.localStorage.removeItem(MESSAGE_STORAGE_KEY);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(finish).catch(() => {
+        fallbackCopy(text);
+        finish();
+      });
       return;
     }
-    window.localStorage.setItem(MESSAGE_STORAGE_KEY, JSON.stringify(messages));
-  };
+    fallbackCopy(text);
+    finish();
+  }
 
-  const normalizeMessages = (items) =>
-    (Array.isArray(items) ? items : []).map((message) => ({
-      id: message.id || createMessageId(),
-      role: message.role === "user" ? "user" : "ai",
-      content: message.content || ""
-    }));
-
-  const loadMessages = () => {
-    const stored = window.localStorage.getItem(MESSAGE_STORAGE_KEY);
-    if (!stored) {
-      return false;
-    }
+  function fallbackCopy(text) {
+    const helper = document.createElement("textarea");
+    helper.value = text;
+    helper.style.position = "fixed";
+    helper.style.opacity = "0";
+    document.body.appendChild(helper);
+    helper.select();
     try {
-      messages = normalizeMessages(JSON.parse(stored));
-      renderMessages();
-      return true;
-    } catch (error) {
-      window.localStorage.removeItem(MESSAGE_STORAGE_KEY);
-      return false;
+      document.execCommand("copy");
+    } catch (_err) {
+      // Ignore copy fallback errors in restricted environments.
     }
-  };
+    document.body.removeChild(helper);
+  }
 
-  const copyText = async (text) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setStatus("Copied");
-    } catch (error) {
-      setStatus("Copy failed");
+  function appendInlineMarkdown(parent, text) {
+    const tokenRegex = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g;
+    let lastIndex = 0;
+    let match;
+
+    while ((match = tokenRegex.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        parent.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+      }
+      const token = match[0];
+      if (token.startsWith("`") && token.endsWith("`")) {
+        const code = document.createElement("code");
+        code.className = "inline-code";
+        code.textContent = token.slice(1, -1);
+        parent.appendChild(code);
+      } else if (token.startsWith("**") && token.endsWith("**")) {
+        const strong = document.createElement("strong");
+        strong.textContent = token.slice(2, -2);
+        parent.appendChild(strong);
+      } else if (token.startsWith("*") && token.endsWith("*")) {
+        const em = document.createElement("em");
+        em.textContent = token.slice(1, -1);
+        parent.appendChild(em);
+      }
+      lastIndex = tokenRegex.lastIndex;
     }
-  };
 
-  const shareText = async (text) => {
-    if (navigator.share) {
-      try {
-        await navigator.share({ text });
-        setStatus("Shared");
-        return;
-      } catch (error) {
-        setStatus("Share cancelled");
+    if (lastIndex < text.length) {
+      parent.appendChild(document.createTextNode(text.slice(lastIndex)));
+    }
+  }
+
+  function buildCodeBlock(language, codeText) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "code-block";
+
+    const header = document.createElement("div");
+    header.className = "code-header";
+
+    const langLabel = document.createElement("span");
+    langLabel.textContent = language || "text";
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "copy-code-btn";
+    copyBtn.textContent = "Copy";
+    copyBtn.addEventListener("click", () => copyText(codeText, copyBtn));
+
+    header.appendChild(langLabel);
+    header.appendChild(copyBtn);
+
+    const pre = document.createElement("pre");
+    const code = document.createElement("code");
+    code.textContent = codeText;
+    pre.appendChild(code);
+
+    wrapper.appendChild(header);
+    wrapper.appendChild(pre);
+    return wrapper;
+  }
+
+  function renderPlainSegment(container, text) {
+    const lines = text.split("\n");
+    let listEl = null;
+    let listTag = null;
+    let paragraphLines = [];
+
+    function flushParagraph() {
+      if (!paragraphLines.length) {
         return;
       }
-    }
-    await copyText(text);
-  };
-
-  const speakText = async (text) => {
-    try {
-      const response = await fetch(apiUrl("/api/tts"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text })
+      const p = document.createElement("p");
+      paragraphLines.forEach((line, idx) => {
+        if (idx > 0) {
+          p.appendChild(document.createElement("br"));
+        }
+        appendInlineMarkdown(p, line);
       });
-      const payload = await response.json();
-      setStatus(payload.spoken ? "Speaking..." : "Voice unavailable");
-    } catch (error) {
-      setStatus("Voice unavailable");
+      container.appendChild(p);
+      paragraphLines = [];
     }
-  };
 
-  const transcribeVoice = async (transcript) => {
-    const response = await fetch(apiUrl("/api/stt"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ transcript })
-    });
-    if (!response.ok) {
-      throw new Error("STT failed");
+    function flushList() {
+      if (listEl) {
+        container.appendChild(listEl);
+        listEl = null;
+        listTag = null;
+      }
     }
-    return response.json();
-  };
 
-  const retryMessage = async () => {
-    if (!lastUserMessage || isSending) return;
-    await sendMessage(lastUserMessage, { retrying: true });
-  };
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed) {
+        flushParagraph();
+        flushList();
+        continue;
+      }
 
-  const updateMessage = (id, newContent) => {
-    const message = messages.find((item) => item.id === id);
-    if (!message) return;
-    message.content = newContent;
-    renderMessages();
-  };
+      const headingMatch = /^(#{1,3})\s+(.+)$/.exec(trimmed);
+      if (headingMatch) {
+        flushParagraph();
+        flushList();
+        const tag = "h" + headingMatch[1].length;
+        const heading = document.createElement(tag);
+        appendInlineMarkdown(heading, headingMatch[2]);
+        container.appendChild(heading);
+        continue;
+      }
 
-  const addControls = (bubble, text, role) => {
-    if (role !== "ai" || !text) {
+      const ulMatch = /^[-*]\s+(.+)$/.exec(trimmed);
+      if (ulMatch) {
+        flushParagraph();
+        if (listTag !== "ul") {
+          flushList();
+          listEl = document.createElement("ul");
+          listTag = "ul";
+        }
+        const li = document.createElement("li");
+        appendInlineMarkdown(li, ulMatch[1]);
+        listEl.appendChild(li);
+        continue;
+      }
+
+      const olMatch = /^\d+\.\s+(.+)$/.exec(trimmed);
+      if (olMatch) {
+        flushParagraph();
+        if (listTag !== "ol") {
+          flushList();
+          listEl = document.createElement("ol");
+          listTag = "ol";
+        }
+        const li = document.createElement("li");
+        appendInlineMarkdown(li, olMatch[1]);
+        listEl.appendChild(li);
+        continue;
+      }
+
+      flushList();
+      paragraphLines.push(rawLine);
+    }
+
+    flushParagraph();
+    flushList();
+  }
+
+  function renderSafeMarkdown(container, rawText) {
+    clearChildren(container);
+    const text = String(rawText || "");
+    if (!text) {
       return;
     }
 
-    const controls = document.createElement("div");
-    controls.className = "controls";
+    const fenceRegex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
+    let lastIndex = 0;
+    let match;
 
-    const controlSpecs = [
-      { label: "Copy", handler: () => copyText(text) },
-      { label: "Retry", handler: () => retryMessage() },
-      { label: "Speak", handler: () => speakText(text) },
-      { label: "Share", handler: () => shareText(text) },
-    ];
-
-    controlSpecs.forEach((spec) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "control-button";
-      button.textContent = spec.label;
-      button.addEventListener("click", spec.handler);
-      controls.appendChild(button);
-    });
-
-    bubble.appendChild(controls);
-  };
-
-  const renderMessages = () => {
-    if (messages.length === 0) {
-      chatContainer.innerHTML = "";
-      saveMessages();
-      persistState();
-      return;
+    while ((match = fenceRegex.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        renderPlainSegment(container, text.slice(lastIndex, match.index));
+      }
+      container.appendChild(buildCodeBlock(match[1], match[2].replace(/\n$/, "")));
+      lastIndex = fenceRegex.lastIndex;
     }
 
-    chatContainer.innerHTML = "";
+    if (lastIndex < text.length) {
+      renderPlainSegment(container, text.slice(lastIndex));
+    }
+  }
 
-    messages.forEach((msg) => {
-      const row = document.createElement("div");
-      row.className = `message-row ${msg.role === "user" ? "message-row-user" : "message-row-ai"}`;
+  function buildTraceBlock(meta) {
+    if (!meta) {
+      return null;
+    }
+    const route = Array.isArray(meta.route) ? meta.route : [];
+    const provider = meta.provider || "";
+    const latency = typeof meta.latency_ms === "number" ? meta.latency_ms : null;
+    if (!route.length && !provider && latency === null) {
+      return null;
+    }
 
-      const meta = document.createElement("div");
-      meta.className = "message-meta";
-      meta.innerHTML = `<span class="message-role">${msg.role === "user" ? currentUserLabel : "HELX"}</span>`;
+    const details = document.createElement("details");
+    details.className = "trace-details";
 
-      const bubble = document.createElement("div");
-      bubble.className = `message ${msg.role === "user" ? "user" : "ai"}`;
-      bubble.innerHTML = escapeHtml(msg.content).replace(/\n/g, "<br>");
-      addControls(bubble, msg.content, msg.role);
+    const summary = document.createElement("summary");
+    const parts = [];
+    if (provider) {
+      parts.push("provider=" + provider);
+    }
+    if (meta.mode) {
+      parts.push("mode=" + meta.mode);
+    }
+    if (latency !== null) {
+      parts.push(latency + " ms");
+    }
+    if (route.length) {
+      parts.push(route.length + " route steps");
+    }
+    summary.textContent = "Trace: " + parts.join(" | ");
+    details.appendChild(summary);
 
-      row.appendChild(meta);
-      row.appendChild(bubble);
-      chatContainer.appendChild(row);
-    });
+    if (route.length) {
+      const list = document.createElement("ol");
+      list.className = "trace-steps";
+      route.forEach((step) => {
+        const li = document.createElement("li");
+        li.textContent = String(step);
+        list.appendChild(li);
+      });
+      details.appendChild(list);
+    }
 
-    saveMessages();
-    syncProfileFooter();
-    persistState();
+    return details;
+  }
+
+  function appendMessage(role, text, meta) {
+    dom.emptyState.hidden = true;
+
+    const article = document.createElement("article");
+    article.className = "message " + (role === "user" ? "message-user" : "message-assistant");
+
+    const header = document.createElement("div");
+    header.className = "message-meta";
+
+    const roleSpan = document.createElement("span");
+    roleSpan.className = "message-role";
+    roleSpan.textContent = role === "user" ? "You" : "HelxAI";
+    header.appendChild(roleSpan);
+
+    if (meta && meta.provider) {
+      const providerSpan = document.createElement("span");
+      providerSpan.className = "mono";
+      providerSpan.textContent = meta.provider;
+      header.appendChild(providerSpan);
+    }
+
+    const body = document.createElement("div");
+    body.className = "message-body";
+    if (role === "user") {
+      const p = document.createElement("p");
+      p.textContent = text;
+      body.appendChild(p);
+    } else {
+      renderSafeMarkdown(body, text);
+    }
+
+    article.appendChild(header);
+    article.appendChild(body);
+
+    const traceBlock = role === "assistant" ? buildTraceBlock(meta) : null;
+    if (traceBlock) {
+      article.appendChild(traceBlock);
+    }
+
+    dom.chatStream.appendChild(article);
     scrollToBottom();
-  };
+    return { article, body, header };
+  }
 
-  const renderRecents = () => {
-    const filter = sidebarSearchInput.value.trim().toLowerCase();
-    recentList.innerHTML = "";
-    const filtered = recentConversations.filter((conversation) => {
-      if (!filter) return true;
-      return String(conversation.title || "").toLowerCase().includes(filter);
+  function resetCanvas() {
+    clearChildren(dom.chatStream);
+    dom.emptyState.hidden = false;
+    dom.chatStream.appendChild(dom.emptyState);
+  }
+
+  function renderConversations() {
+    clearChildren(dom.conversationList);
+    const query = state.filterQuery.trim().toLowerCase();
+    const filtered = state.conversations.filter((conv) => {
+      if (!query) {
+        return true;
+      }
+      return String(conv.title || "").toLowerCase().includes(query);
     });
 
     if (!filtered.length) {
-      const empty = document.createElement("p");
-      empty.className = "recent-empty";
-      empty.textContent = "No chats yet";
-      recentList.appendChild(empty);
+      const note = document.createElement("div");
+      note.className = "muted-note";
+      note.style.padding = "8px";
+      note.textContent = query ? "No matching conversations." : "No saved conversations.";
+      dom.conversationList.appendChild(note);
       return;
     }
 
-    filtered.slice(0, 12).forEach((conversation) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = `recent-item ${String(conversation.id) === String(conversationId) ? "recent-item-active" : ""}`;
-      button.textContent = conversation.title || "Untitled chat";
-      button.addEventListener("click", async () => {
+    filtered.forEach((conv) => {
+      const row = document.createElement("div");
+      row.className = "conv-item";
+      row.setAttribute("role", "listitem");
+      if (conv.id === state.activeConversationId && !state.privateMode) {
+        row.classList.add("is-active");
+      }
+
+      if (state.editingConversationId === conv.id) {
+        row.classList.add("is-editing");
+        const input = document.createElement("input");
+        input.type = "text";
+        input.className = "conv-rename-input";
+        input.value = conv.title || "Conversation";
+        input.setAttribute("aria-label", "Rename conversation");
+
+        const commitRename = async () => {
+          const nextTitle = input.value.trim();
+          state.editingConversationId = null;
+          if (!nextTitle || nextTitle === conv.title) {
+            renderConversations();
+            return;
+          }
+          try {
+            await apiJson("/api/conversations/" + conv.id + "/rename", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ title: nextTitle }),
+            });
+            await loadConversations();
+          } catch (err) {
+            showError("Rename failed: " + err.message);
+            renderConversations();
+          }
+        };
+
+        input.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            commitRename();
+          } else if (event.key === "Escape") {
+            state.editingConversationId = null;
+            renderConversations();
+          }
+        });
+        input.addEventListener("blur", commitRename);
+        row.appendChild(input);
+        dom.conversationList.appendChild(row);
+        input.focus();
+        input.select();
+        return;
+      }
+
+      const titleBtn = document.createElement("button");
+      titleBtn.type = "button";
+      titleBtn.className = "conv-title-btn";
+      titleBtn.textContent = conv.title || "Untitled";
+      titleBtn.title = conv.title || "Untitled";
+      titleBtn.addEventListener("click", () => selectConversation(conv.id));
+
+      const actions = document.createElement("div");
+      actions.className = "conv-actions";
+
+      const renameBtn = document.createElement("button");
+      renameBtn.type = "button";
+      renameBtn.className = "conv-action-btn";
+      renameBtn.textContent = "Rename";
+      renameBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        state.editingConversationId = conv.id;
+        renderConversations();
+      });
+
+      const deleteBtn = document.createElement("button");
+      deleteBtn.type = "button";
+      deleteBtn.className = "conv-action-btn danger";
+      deleteBtn.textContent = "Del";
+      deleteBtn.addEventListener("click", async (event) => {
+        event.stopPropagation();
         try {
-          await loadConversation(conversation.id);
-          setStatus(`Loaded ${conversation.title || "chat"}`);
-        } catch (error) {
-          setStatus("Could not load chat");
+          await apiJson("/api/conversations/" + conv.id, { method: "DELETE" });
+          if (state.activeConversationId === conv.id) {
+            state.activeConversationId = null;
+            resetCanvas();
+          }
+          await loadConversations();
+        } catch (err) {
+          showError("Delete failed: " + err.message);
         }
       });
-      recentList.appendChild(button);
-    });
-  };
 
-  const refreshRecents = async () => {
+      actions.appendChild(renameBtn);
+      actions.appendChild(deleteBtn);
+      row.appendChild(titleBtn);
+      row.appendChild(actions);
+      dom.conversationList.appendChild(row);
+    });
+  }
+
+  function renderInspectorProviders(providerStatus, fallbackModel) {
+    clearChildren(dom.providerList);
+    const active = (providerStatus && providerStatus.current_provider) || fallbackModel || "-";
+    dom.inspectorActiveProvider.textContent = active;
+
+    const providers = (providerStatus && providerStatus.available_providers) || [];
+    if (!providers.length) {
+      const note = document.createElement("span");
+      note.className = "muted-note";
+      note.textContent = "No provider health data reported.";
+      dom.providerList.appendChild(note);
+      return;
+    }
+
+    providers.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "provider-row";
+
+      const left = document.createElement("span");
+      left.className = "provider-name";
+
+      const dot = document.createElement("span");
+      dot.className = "dot " + (item.available ? "dot-ok" : "dot-err");
+
+      const name = document.createElement("span");
+      name.textContent = item.provider || "unknown";
+
+      left.appendChild(dot);
+      left.appendChild(name);
+
+      const status = document.createElement("span");
+      status.className = "muted-note";
+      status.textContent = item.available ? "ready" : "offline";
+
+      row.appendChild(left);
+      row.appendChild(status);
+      dom.providerList.appendChild(row);
+    });
+  }
+
+  function renderInspectorRoute(route, latencyMs) {
+    dom.inspectorLatency.textContent = (latencyMs || 0) + " ms";
+    clearChildren(dom.routeTraceList);
+
+    if (!Array.isArray(route) || !route.length) {
+      const note = document.createElement("span");
+      note.className = "muted-note";
+      note.textContent = "No route steps recorded.";
+      dom.routeTraceList.appendChild(note);
+      return;
+    }
+
+    route.forEach((step) => {
+      const chip = document.createElement("div");
+      chip.className = "route-chip";
+      chip.textContent = String(step);
+      dom.routeTraceList.appendChild(chip);
+    });
+  }
+
+  function renderInspectorProfile(profile) {
+    dom.inspectorUser.textContent = (profile && profile.user_label) || "HelxAI User";
+    dom.inspectorProfileMode.textContent = (profile && profile.mode_label) || "HELX";
+    dom.inspectorPersistence.textContent = state.privateMode
+      ? "Private (not saved)"
+      : "Saved to history";
+  }
+
+  async function refreshStatus() {
     try {
-      const response = await fetch(apiUrl("/api/conversations"));
+      const status = await apiJson("/api/status");
+      dom.statusDot.className = "dot dot-ok";
+      dom.modelLabel.textContent = status.model || "HELX-ready";
+      state.totalTokens = Number(status.tokens || 0);
+      dom.tokenCounter.textContent = String(state.totalTokens);
+      renderInspectorProviders(status.provider_status, status.model);
+      renderInspectorRoute(status.route || [], status.latency_ms || 0);
+      renderInspectorProfile(status.profile);
+    } catch (_err) {
+      dom.statusDot.className = "dot dot-err";
+      dom.modelLabel.textContent = "Offline";
+    }
+
+    try {
+      const orch = await apiJson("/api/orchestrator/status");
+      if (orch && orch.last_trace) {
+        renderInspectorRoute(orch.last_trace.route || [], orch.last_trace.latency_ms || 0);
+      }
+    } catch (_err) {
+      // Keep status values already rendered from /api/status.
+    }
+  }
+
+  async function refreshVoiceStatus() {
+    try {
+      const voice = await apiJson("/api/voice/status");
+      state.voiceSupported = Boolean(voice && voice.voice_output);
+      dom.voiceToggleBtn.hidden = !state.voiceSupported;
+    } catch (_err) {
+      state.voiceSupported = false;
+      dom.voiceToggleBtn.hidden = true;
+    }
+  }
+
+  async function loadConversations() {
+    try {
+      const data = await apiJson("/api/conversations");
+      state.conversations = Array.isArray(data.conversations) ? data.conversations : [];
+      renderConversations();
+    } catch (err) {
+      showError("Could not load conversations: " + err.message);
+    }
+  }
+
+  async function selectConversation(conversationId) {
+    hideError();
+    if (state.privateMode) {
+      setPrivateMode(false);
+    }
+    try {
+      const data = await apiJson("/api/conversations/" + conversationId);
+      const conversation = data.conversation;
+      state.activeConversationId = conversation.id;
+      clearChildren(dom.chatStream);
+      const messages = Array.isArray(conversation.messages) ? conversation.messages : [];
+      if (!messages.length) {
+        resetCanvas();
+      } else {
+        dom.emptyState.hidden = true;
+        messages.forEach((msg) => {
+          const role = msg.sender === "user" ? "user" : "assistant";
+          appendMessage(role, msg.content || "", {
+            provider: msg.provider || "",
+          });
+        });
+      }
+      renderConversations();
+    } catch (err) {
+      showError("Could not open conversation: " + err.message);
+    }
+  }
+
+  function setPrivateMode(enabled) {
+    state.privateMode = Boolean(enabled);
+    dom.privateToggleBtn.setAttribute("aria-pressed", String(state.privateMode));
+    dom.privateDot.className = "dot " + (state.privateMode ? "dot-warn" : "dot-muted");
+    dom.sidebarPrivateBadge.hidden = !state.privateMode;
+    dom.inspectorPersistence.textContent = state.privateMode
+      ? "Private (not saved)"
+      : "Saved to history";
+
+    state.activeConversationId = null;
+    resetCanvas();
+    renderConversations();
+  }
+
+  async function createNewChat() {
+    hideError();
+    if (state.privateMode) {
+      state.activeConversationId = null;
+      resetCanvas();
+      dom.promptInput.focus();
+      return;
+    }
+
+    try {
+      const data = await apiJson("/api/conversations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_private: false }),
+      });
+      state.activeConversationId = data.conversation.id;
+      resetCanvas();
+      await loadConversations();
+      dom.promptInput.focus();
+    } catch (err) {
+      showError("Could not create conversation: " + err.message);
+    }
+  }
+
+  function parseSseBlock(block, onEvent) {
+    let eventName = "message";
+    const dataLines = [];
+    for (const line of block.split("\n")) {
+      if (line.startsWith("event:")) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trim());
+      }
+    }
+    if (!dataLines.length) {
+      return;
+    }
+    const raw = dataLines.join("\n");
+    try {
+      onEvent(eventName, JSON.parse(raw));
+    } catch (_err) {
+      onEvent(eventName, raw);
+    }
+  }
+
+  async function sendMessage(rawText) {
+    const text = String(rawText || "").trim();
+    if (!text || state.streaming) {
+      return;
+    }
+
+    hideError();
+    dom.promptInput.value = "";
+    resizeTextarea();
+
+    appendMessage("user", text);
+    const assistantNode = appendMessage("assistant", "Thinking...");
+    let accumulated = "";
+    let donePayload = null;
+
+    state.abortController = new AbortController();
+    setStreaming(true);
+
+    try {
+      const response = await fetch("/api/chat/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: state.abortController.signal,
+        body: JSON.stringify({
+          message: text,
+          conversation_id: state.privateMode ? null : state.activeConversationId,
+          private_chat: state.privateMode,
+          web_search: state.mode === "online",
+          mode: state.mode,
+        }),
+      });
+
       if (!response.ok) {
-        throw new Error("Conversation list failed");
-      }
-      const payload = await response.json();
-      recentConversations = Array.isArray(payload.conversations) ? payload.conversations : [];
-    } catch (error) {
-      recentConversations = [];
-    }
-    renderRecents();
-  };
-
-  const addMessage = (role, content = "") => {
-    const message = {
-      id: createMessageId(),
-      role,
-      content
-    };
-    messages.push(message);
-    renderMessages();
-    return message.id;
-  };
-
-  const ensureConversation = async () => {
-    if (conversationId) return conversationId;
-    const response = await fetch(apiUrl("/api/conversations"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: isPrivate ? "Private HELX Chat" : "HELX Chat",
-        is_private: isPrivate
-      })
-    });
-    if (!response.ok) {
-      throw new Error("Could not create conversation.");
-    }
-    const payload = await response.json();
-    conversationId = payload.conversation.id;
-    await refreshRecents();
-    persistState();
-    return conversationId;
-  };
-
-  const loadConversation = async (targetConversationId) => {
-    if (!targetConversationId) return;
-    const response = await fetch(apiUrl(`/api/conversations/${targetConversationId}`));
-    if (!response.ok) {
-      throw new Error("Conversation load failed");
-    }
-    const payload = await response.json();
-    const conversation = payload.conversation || {};
-    messages = normalizeMessages((conversation.messages || []).map((message) => ({
-      role: message.sender === "user" ? "user" : "ai",
-      content: message.content || ""
-    })));
-    conversationId = conversation.id || targetConversationId;
-    isPrivate = Boolean(conversation.is_private);
-    privateToggle.checked = isPrivate;
-    renderRecents();
-    renderMessages();
-  };
-
-  const applyResponseProfile = (payload, userMessage) => {
-    if (payload && payload.profile) {
-      if (payload.profile.user_label) {
-        currentUserLabel = payload.profile.user_label;
-      }
-      if (payload.profile.mode_label) {
-        currentModeLabel = payload.profile.mode_label;
-      }
-    }
-    const explicitName = extractUserIdentity(userMessage);
-    if (explicitName) {
-      currentUserLabel = explicitName;
-    }
-    syncProfileFooter();
-  };
-
-  const sendMessageDebounced = (message, options = {}) => {
-    clearTimeout(sendTimeout);
-    sendTimeout = setTimeout(() => {
-      sendMessage(message, options);
-    }, 100);
-  };
-
-  const streamReply = async (message, aiMessageId) => {
-    const response = await fetch(apiUrl("/api/chat/stream"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        message,
-        conversation_id: conversationId,
-        private_chat: isPrivate,
-        web_search: webSearchEnabled
-      })
-    });
-    if (!response.ok || !response.body) {
-      throw new Error("Stream unavailable.");
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let fullText = "";
-
-    const processEvent = (rawEvent) => {
-      const lines = rawEvent.split("\n").filter(Boolean);
-      let eventType = "message";
-      let data = "";
-      for (const line of lines) {
-        if (line.startsWith("event:")) eventType = line.slice(6).trim();
-        if (line.startsWith("data:")) data += line.slice(5).trim();
-      }
-      if (!data) return;
-      const payload = JSON.parse(data);
-      if (eventType === "chunk") {
-        if (payload === "Helx is thinking..." && !fullText) {
-          updateMessage(aiMessageId, payload);
-        } else {
-          fullText += payload;
-          updateMessage(aiMessageId, fullText);
+        let errDetail = "HTTP " + response.status;
+        try {
+          const errJson = await response.json();
+          if (errJson && errJson.error) {
+            errDetail = errJson.error;
+          }
+        } catch (_err) {
+          // Ignore non-JSON error payloads.
         }
-      } else if (eventType === "done") {
-        updateMessage(aiMessageId, payload.response || fullText);
-        applyResponseProfile(payload, message);
-        refreshRecents();
-      } else if (eventType === "error") {
-        throw new Error(payload.message || "Streaming failed.");
+        throw new Error(errDetail);
       }
-    };
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const events = buffer.split("\n\n");
-      buffer = events.pop() || "";
-      events.forEach(processEvent);
-    }
-    if (buffer.trim()) processEvent(buffer);
-  };
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buffer = "";
 
-  const fallbackReply = async (message, aiMessageId) => {
-    const response = await fetch(apiUrl("/api/chat"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        message,
-        conversation_id: conversationId,
-        private_chat: isPrivate,
-        web_search: webSearchEnabled
-      })
-    });
-    if (!response.ok) {
-      throw new Error("HELX could not respond.");
-    }
-    const payload = await response.json();
-    updateMessage(aiMessageId, payload.response || "");
-    applyResponseProfile(payload, message);
-    await refreshRecents();
-  };
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+        const parts = buffer.split("\n\n");
+        buffer = parts.pop() || "";
 
-  const sendMessage = async (message, options = {}) => {
-    if (!message || isSending) return;
-    isSending = true;
-    setStatus(options.retrying ? "Retrying..." : "Thinking...");
-    input.value = "";
-    input.focus();
-
-    if (!options.retrying) {
-      addMessage("user", message);
-      lastUserMessage = message;
-    }
-
-    const aiMessageId = addMessage("ai", "");
-
-    try {
-      await ensureConversation();
-      try {
-        await streamReply(message, aiMessageId);
-      } catch (streamError) {
-        await fallbackReply(message, aiMessageId);
+        for (const block of parts) {
+          parseSseBlock(block, (eventName, payload) => {
+            if (eventName === "chunk") {
+              accumulated += typeof payload === "string" ? payload : String(payload || "");
+              renderSafeMarkdown(assistantNode.body, accumulated);
+              scrollToBottom();
+            } else if (eventName === "done") {
+              donePayload = payload;
+            } else if (eventName === "error") {
+              const msg = (payload && payload.message) || "Streaming failed.";
+              showError(msg);
+            }
+          });
+        }
       }
-      setStatus("Connected");
-    } catch (error) {
-      updateMessage(aiMessageId, "Something went wrong. Please try again.");
-      setStatus("Connection issue");
+
+      if (buffer.trim()) {
+        parseSseBlock(buffer, (eventName, payload) => {
+          if (eventName === "done") {
+            donePayload = payload;
+          }
+        });
+      }
+
+      if (donePayload) {
+        const finalResponse = donePayload.response || accumulated;
+        renderSafeMarkdown(assistantNode.body, finalResponse);
+        const trace = buildTraceBlock({
+          provider: donePayload.provider,
+          mode: donePayload.mode || state.mode,
+          latency_ms: donePayload.latency_ms,
+          route: donePayload.route,
+        });
+        if (trace) {
+          assistantNode.article.appendChild(trace);
+        }
+
+        if (donePayload.provider) {
+          dom.modelLabel.textContent = donePayload.provider;
+        }
+        if (typeof donePayload.tokens_used === "number") {
+          state.totalTokens += donePayload.tokens_used;
+          dom.tokenCounter.textContent = String(state.totalTokens);
+        }
+        if (donePayload.profile) {
+          renderInspectorProfile(donePayload.profile);
+        }
+        renderInspectorRoute(donePayload.route || [], donePayload.latency_ms || 0);
+
+        if (!state.privateMode && donePayload.conversation && donePayload.conversation.id) {
+          state.activeConversationId = donePayload.conversation.id;
+          await loadConversations();
+        }
+
+        if (state.voiceEnabled && state.voiceSupported && finalResponse) {
+          apiJson("/api/tts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: finalResponse, blocking: false }),
+          }).catch(() => {});
+        }
+      }
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        const stoppedText = accumulated
+          ? accumulated + "\n\n[Generation stopped]"
+          : "[Generation stopped]";
+        renderSafeMarkdown(assistantNode.body, stoppedText);
+      } else {
+        const message = (err && err.message) || "Request failed.";
+        showError(message);
+        renderSafeMarkdown(assistantNode.body, "Error: " + message);
+      }
     } finally {
-      isSending = false;
+      state.abortController = null;
+      setStreaming(false);
+      dom.promptInput.focus();
       scrollToBottom();
     }
-  };
+  }
 
-  const clearChat = async () => {
-    messages = [];
-    conversationId = null;
-    lastUserMessage = "";
-    renderMessages();
-    window.localStorage.removeItem(STORAGE_KEY);
-    window.localStorage.removeItem(MESSAGE_STORAGE_KEY);
-    await refreshRecents();
-    setStatus("Chat cleared");
-  };
+  dom.toggleSidebarBtn.addEventListener("click", () => {
+    dom.shell.classList.toggle("sidebar-collapsed");
+  });
 
-  const renameChat = async () => {
-    if (!conversationId) {
-      setStatus("No chat to rename");
-      return;
-    }
-    const title = window.prompt("Rename chat", "HELX Chat");
-    if (!title) {
-      return;
-    }
-    try {
-      const response = await fetch(apiUrl(`/api/conversations/${conversationId}/rename`), {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title })
+  dom.toggleInspectorBtn.addEventListener("click", () => {
+    const collapsed = dom.shell.classList.toggle("inspector-collapsed");
+    dom.toggleInspectorBtn.setAttribute("aria-pressed", String(!collapsed));
+  });
+
+  dom.refreshInspectorBtn.addEventListener("click", refreshStatus);
+  dom.newChatBtn.addEventListener("click", createNewChat);
+  dom.dismissErrorBtn.addEventListener("click", hideError);
+
+  dom.privateToggleBtn.addEventListener("click", () => {
+    setPrivateMode(!state.privateMode);
+  });
+
+  dom.conversationSearch.addEventListener("input", () => {
+    state.filterQuery = dom.conversationSearch.value;
+    renderConversations();
+  });
+
+  dom.modeButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.mode = btn.dataset.mode || "normal";
+      dom.modeButtons.forEach((other) => {
+        const active = other === btn;
+        other.classList.toggle("is-active", active);
+        other.setAttribute("aria-pressed", String(active));
       });
-      if (!response.ok) {
-        throw new Error("Rename failed");
-      }
-      await refreshRecents();
-      setStatus(`Renamed to ${title}`);
-    } catch (error) {
-      setStatus("Rename failed");
-    }
-  };
-
-  const initSpeechRecognition = () => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      return null;
-    }
-    const instance = new SpeechRecognition();
-    instance.lang = "en-US";
-    instance.interimResults = false;
-    instance.maxAlternatives = 1;
-    instance.onresult = async (event) => {
-      const transcript = event.results[0][0].transcript;
-      try {
-        const payload = await transcribeVoice(transcript);
-        input.value = payload.text || transcript;
-        sendMessageDebounced((payload.text || transcript).trim());
-      } catch (error) {
-        input.value = transcript;
-        sendMessageDebounced(transcript.trim());
-      }
-    };
-    instance.onerror = () => {
-      setStatus("Voice input failed");
-    };
-    instance.onend = () => {
-      voiceButton.dataset.active = "false";
-    };
-    return instance;
-  };
-
-  clearChatButton.addEventListener("click", () => clearChat());
-  newChatSidebarButton.addEventListener("click", () => clearChat());
-  renameChatButton.addEventListener("click", renameChat);
-  privateToggle.addEventListener("change", async () => {
-    isPrivate = privateToggle.checked;
-    await clearChat();
-    setStatus(isPrivate ? "Private chat enabled" : "Private chat disabled");
-  });
-
-  webSearchToggle.addEventListener("change", () => {
-    webSearchEnabled = webSearchToggle.checked;
-    persistState();
-    setStatus(webSearchEnabled ? "Web search enabled" : "Web search disabled");
-  });
-
-  sidebarSearchInput.addEventListener("input", renderRecents);
-
-  chatForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    sendMessageDebounced(input.value.trim());
-  });
-
-  suggestionButtons.forEach((button) => {
-    button.addEventListener("click", () => {
-      input.value = button.textContent.trim();
-      input.focus();
     });
   });
 
-  calculatorButton.addEventListener("click", () => {
-    input.value = "Calculate: ";
-    input.focus();
-    setStatus("Calculator ready");
+  dom.voiceToggleBtn.addEventListener("click", () => {
+    state.voiceEnabled = !state.voiceEnabled;
+    dom.voiceToggleBtn.setAttribute("aria-pressed", String(state.voiceEnabled));
+    dom.voiceLabel.textContent = state.voiceEnabled ? "Voice on" : "Voice off";
   });
 
-  flappyBirdButton.addEventListener("click", () => {
-    setStatus("Flappy Bird coming soon");
+  dom.starterCards.forEach((card) => {
+    card.addEventListener("click", () => {
+      sendMessage(card.dataset.prompt || "");
+    });
   });
 
-  alarmButton.addEventListener("click", () => {
-    const minutes = window.prompt("Set alarm in how many minutes?", "5");
-    const delay = Number(minutes);
-    if (!Number.isFinite(delay) || delay <= 0) {
-      setStatus("Alarm cancelled");
-      return;
+  dom.promptInput.addEventListener("input", resizeTextarea);
+  dom.promptInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      sendMessage(dom.promptInput.value);
     }
-    window.setTimeout(() => {
-      window.alert(`HELX alarm: ${delay} minute(s) passed.`);
-    }, delay * 60 * 1000);
-    setStatus(`Alarm set for ${delay} minute(s)`);
   });
 
-  voiceButton.addEventListener("click", async () => {
-    if (!recognition) {
-      recognition = initSpeechRecognition();
-    }
-    if (!recognition) {
-      setStatus("Browser voice input unavailable");
-      return;
-    }
-    try {
-      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch (error) {
-      setStatus("Microphone access denied");
-      return;
-    }
-    voiceButton.dataset.active = "true";
-    setStatus("Listening...");
-    recognition.start();
+  dom.composerForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    sendMessage(dom.promptInput.value);
   });
 
-  stopVoiceButton.addEventListener("click", () => {
-    if (recognition) {
-      recognition.stop();
+  dom.stopBtn.addEventListener("click", () => {
+    if (state.abortController) {
+      state.abortController.abort();
     }
-    if (mediaStream) {
-      mediaStream.getTracks().forEach((track) => track.stop());
-      mediaStream = null;
-    }
-    setStatus("Voice stopped");
   });
 
-  fetch(apiUrl("/api/status"))
-    .then((response) => {
-      if (!response.ok) throw new Error("Status unavailable");
-      return response.json();
-    })
-    .then(async (statusData) => {
-      const activeModel = statusData && statusData.model ? ` (${statusData.model})` : "";
-      setStatus(`Connected${activeModel}`);
-      const savedStateRaw = window.localStorage.getItem(STORAGE_KEY);
-      if (savedStateRaw) {
-        try {
-          const savedState = JSON.parse(savedStateRaw);
-          isPrivate = Boolean(savedState.isPrivate);
-          messages = isPrivate ? [] : normalizeMessages(savedState.messages);
-          conversationId = isPrivate ? null : (savedState.conversationId || null);
-          webSearchEnabled = Boolean(savedState.webSearchEnabled);
-          currentUserLabel = savedState.currentUserLabel || currentUserLabel;
-          currentModeLabel = savedState.currentModeLabel || currentModeLabel;
-          privateToggle.checked = isPrivate;
-          webSearchToggle.checked = webSearchEnabled;
-          syncProfileFooter();
-          if (!isPrivate && conversationId) {
-            await loadConversation(conversationId);
-          } else if (messages.length) {
-            renderMessages();
-          }
-        } catch (error) {
-          window.localStorage.removeItem(STORAGE_KEY);
-        }
-      }
-      if (!messages.length) {
-        if (!loadMessages()) {
-          messages = normalizeMessages([
-            { role: "ai", content: "What can I help you with today?" }
-          ]);
-          renderMessages();
-        }
-      }
-      await refreshRecents();
-    })
-    .catch(() => setStatus("Connection issue"));
+  Promise.all([refreshStatus(), refreshVoiceStatus(), loadConversations()]).catch(() => {});
 })();

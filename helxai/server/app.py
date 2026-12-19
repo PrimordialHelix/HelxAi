@@ -201,11 +201,22 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
         return result
 
     def handle_chat(
-        self, user_message, conversation_id=None, private_mode=False, web_search=False, stream=False
+        self,
+        user_message,
+        conversation_id=None,
+        private_mode=False,
+        web_search=False,
+        stream=False,
+        mode="normal",
     ):
         """Process a chat turn for both standard and streaming endpoints."""
         if not user_message:
             return {"error": "Message is required", "status": 400}
+
+        normalized_mode = str(mode or "normal").strip().lower()
+        if normalized_mode not in {"normal", "planner", "online"}:
+            normalized_mode = "normal"
+        effective_web_search = bool(web_search or normalized_mode == "online")
 
         conversation = self._ensure_conversation(conversation_id, is_private=private_mode)
         conversation_id = conversation["id"]
@@ -230,12 +241,16 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
             prior_messages,
             private_mode=is_private,
             brain=brain,
-            cache_scope=f"conversation:{conversation_id}",
-            web_search=web_search,
+            cache_scope=f"conversation:{conversation_id}:{normalized_mode}",
+            web_search=effective_web_search,
             request_id=request_id,
         )
 
         provider_name = (brain.last_provider if brain else None) or "normal"
+        orchestrator = self._get_orchestrator()
+        last_trace = getattr(orchestrator, "last_trace", None) or {}
+        route_steps = list(last_trace.get("route", []))
+        latency_ms = last_trace.get("latency_ms", 0)
 
         user_entry = None
         ai_entry = None
@@ -266,10 +281,13 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
             "response": response_text,
             "provider": provider_name,
             "model": provider_name,
+            "mode": normalized_mode,
             "tokens_used": self.estimate_tokens(user_message + response_text),
             "status": "success",
-            "web_search": web_search,
+            "web_search": effective_web_search,
             "request_id": request_id,
+            "route": route_steps,
+            "latency_ms": latency_ms,
             "profile": self._profile_payload(brain),
             "conversation": response_conversation,
             "messages": [user_entry, ai_entry],

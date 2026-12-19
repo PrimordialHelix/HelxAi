@@ -3,107 +3,213 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>HELX UI Reconstruction</title>
+  <title>HelxAI Studio</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <main class="page-shell">
-    <aside class="sidebar" aria-label="HELX sidebar">
-      <div class="sidebar-top">
-        <div class="brand-mark">H</div>
-        <button class="sidebar-icon-button" id="sidebarToggleButton" type="button" aria-label="Toggle sidebar">+</button>
+  <div class="studio-shell" id="studioShell">
+    <aside class="sidebar" id="sidebar" aria-label="Conversations">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">H</span>
+          <span class="brand-name">HelxAI</span>
+        </div>
+        <button class="icon-btn" id="newChatBtn" type="button" title="New conversation" aria-label="New conversation">
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M8 3v10M3 8h10"/>
+          </svg>
+        </button>
       </div>
 
-      <nav class="sidebar-nav" aria-label="Primary">
-        <button class="nav-button" id="newChatSidebarButton" type="button">New tab</button>
-        <label class="sidebar-search-wrap" for="sidebarSearchInput">
-          <input id="sidebarSearchInput" class="sidebar-search" type="text" placeholder="Search chat">
-        </label>
-      </nav>
-
-      <section class="sidebar-section">
-        <p class="sidebar-label">Recents</p>
-        <div class="recent-list" id="recentList"></div>
-      </section>
-
-      <section class="sidebar-section sidebar-section-tools">
-        <p class="sidebar-label">More</p>
-        <div class="more-list">
-          <button class="nav-button nav-button-secondary" id="calculatorButton" type="button">Calculator</button>
-          <button class="nav-button nav-button-secondary" id="flappyBirdButton" type="button">Flappy bird</button>
-          <button class="nav-button nav-button-secondary" id="alarmButton" type="button">Alarm</button>
-        </div>
-      </section>
-
-      <div class="sidebar-footer">
-        <div class="profile-avatar" id="profileAvatar">HU</div>
-        <div class="profile-copy">
-          <span class="profile-name" id="profileName">HelxAI User</span>
-          <span class="profile-subtitle" id="profileSubtitle">HELX</span>
-        </div>
+      <div class="sidebar-search">
+        <input
+          id="conversationSearch"
+          type="search"
+          placeholder="Filter conversations..."
+          autocomplete="off"
+          aria-label="Filter conversations"
+        >
       </div>
+
+      <div class="private-indicator" id="sidebarPrivateBadge" hidden>
+        <span class="dot dot-warn"></span>
+        <span>Private session active (not saved)</span>
+      </div>
+
+      <div class="sidebar-section-label">History</div>
+      <div class="conversation-list" id="conversationList" role="list"></div>
     </aside>
 
-    <section class="hero-card" aria-label="AI chat interface">
-      <div class="hero-header">
-        <div class="sparkle-mark" aria-hidden="true">
-          <span class="sparkle sparkle-large"></span>
-          <span class="sparkle sparkle-small"></span>
-        </div>
-        <h1 class="hero-title">Ask HELX anything</h1>
-      </div>
-
-      <section class="toolbar" aria-label="Chat actions">
-        <div class="toolbar-group">
-          <button class="toolbar-button" id="clearChatButton" type="button">Clear Chat</button>
-          <button class="toolbar-button" id="renameChatButton" type="button">Rename Chat</button>
-          <label class="toggle-chip">
-            <input id="privateToggle" type="checkbox">
-            <span>Private Chat</span>
-          </label>
-        </div>
-        <div class="toolbar-group">
-          <button class="toolbar-button" id="voiceButton" type="button">Voice</button>
-          <button class="toolbar-button" id="stopVoiceButton" type="button">Stop Voice</button>
-          <label class="toggle-chip">
-            <input id="webSearchToggle" type="checkbox">
-            <span>Web Search</span>
-          </label>
-        </div>
-      </section>
-
-      <section class="suggestions-section" aria-label="Suggestions">
-        <p class="section-label">Suggestions on what to ask HELX</p>
-        <div class="suggestion-list">
-          <button class="suggestion-chip" type="button">What can I ask you to do?</button>
-          <button class="suggestion-chip" type="button">Which one of my projects is performing the best?</button>
-          <button class="suggestion-chip" type="button">What projects should I be concerned about right now?</button>
-        </div>
-      </section>
-
-      <section class="chat-section" aria-label="Conversation preview">
-        <div class="chat-container" id="chatContainer"></div>
-      </section>
-
-      <section class="input-section" aria-label="Chat input">
-        <form class="input-bar" id="chatForm" action="#" method="post">
-          <label class="sr-only" for="project-question">Ask HELX anything</label>
-          <input
-            id="project-question"
-            class="chat-input"
-            type="text"
-            placeholder="Ask HELX anything"
-          >
-          <button class="send-button" type="submit" aria-label="Send message">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 20L20 12L4 4L7 11L7 13L4 20Z"></path>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn" id="toggleSidebarBtn" type="button" title="Toggle sidebar" aria-label="Toggle sidebar">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="2" y="2.5" width="12" height="11" rx="1.5"/>
+              <path d="M6 2.5v11"/>
             </svg>
           </button>
+
+          <div class="status-pill" id="statusPill" title="Active provider status">
+            <span class="dot" id="statusDot"></span>
+            <span class="pill-label" id="modelLabel">Connecting...</span>
+          </div>
+
+          <div class="metric-pill" title="Total tokens">
+            <span class="metric-key">Tokens</span>
+            <span class="metric-val" id="tokenCounter">0</span>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <button
+            class="toggle-pill"
+            id="privateToggleBtn"
+            type="button"
+            aria-pressed="false"
+            title="Private chat is not added to saved history"
+          >
+            <span class="dot dot-muted" id="privateDot"></span>
+            <span>Private</span>
+          </button>
+
+          <button
+            class="icon-btn"
+            id="toggleInspectorBtn"
+            type="button"
+            title="Toggle inspector"
+            aria-label="Toggle inspector"
+            aria-pressed="true"
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="2" y="2.5" width="12" height="11" rx="1.5"/>
+              <path d="M10.5 2.5v11"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="chat-canvas" id="chatCanvas">
+        <div class="chat-stream" id="chatStream">
+          <section class="empty-state" id="emptyState">
+            <h1 class="empty-title">HelxAI Local Studio</h1>
+            <p class="empty-subtitle">Local-first assistant with multi-provider routing, conversation memory, and offline tools.</p>
+            <div class="starter-grid">
+              <button class="starter-card" type="button" data-prompt="Summarize the architecture of this repository and how requests flow through it.">
+                <span class="starter-title">Inspect architecture</span>
+                <span class="starter-desc">Trace request flow from server to brain</span>
+              </button>
+              <button class="starter-card" type="button" data-prompt="Create a 90-minute focused study plan for linear algebra eigenvalues and eigenvectors.">
+                <span class="starter-title">Build a study plan</span>
+                <span class="starter-desc">Time-boxed schedule with clear checkpoints</span>
+              </button>
+              <button class="starter-card" type="button" data-prompt="Write a clean Python function to parse Server-Sent Events incrementally without external packages.">
+                <span class="starter-title">Draft Python code</span>
+                <span class="starter-desc">Self-contained snippet with copyable block</span>
+              </button>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <footer class="composer-area">
+        <div class="error-banner" id="errorBanner" role="alert" hidden>
+          <span class="error-text" id="errorText"></span>
+          <button class="error-dismiss" id="dismissErrorBtn" type="button" aria-label="Dismiss error">Dismiss</button>
+        </div>
+
+        <form class="composer-box" id="composerForm">
+          <textarea
+            id="promptInput"
+            rows="1"
+            placeholder="Message HelxAI... (Enter to send, Shift+Enter for newline)"
+            aria-label="Message input"
+          ></textarea>
+
+          <div class="composer-toolbar">
+            <div class="composer-controls">
+              <div class="mode-group" role="radiogroup" aria-label="Response mode">
+                <button class="mode-btn is-active" type="button" data-mode="normal" aria-pressed="true">Normal</button>
+                <button class="mode-btn" type="button" data-mode="planner" aria-pressed="false">Planner</button>
+                <button class="mode-btn" type="button" data-mode="online" aria-pressed="false">Online</button>
+              </div>
+
+              <button
+                class="tool-btn"
+                id="voiceToggleBtn"
+                type="button"
+                aria-pressed="false"
+                title="Speak assistant responses"
+                hidden
+              >
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <path d="M3 6.5h2.5L9 3.5v9l-3.5-3H3z"/>
+                  <path d="M11.5 5.5a3.5 3.5 0 0 1 0 5"/>
+                </svg>
+                <span id="voiceLabel">Voice off</span>
+              </button>
+            </div>
+
+            <div class="composer-actions">
+              <button class="stop-btn" id="stopBtn" type="button" hidden>Stop</button>
+              <button class="send-btn" id="sendBtn" type="submit">Send</button>
+            </div>
+          </div>
         </form>
-        <p class="status-line" id="statusLine">Connecting to HELX...</p>
-      </section>
-    </section>
-  </main>
+      </footer>
+    </div>
+
+    <aside class="inspector" id="inspector" aria-label="Session inspector">
+      <div class="inspector-header">
+        <span class="inspector-title">Inspector</span>
+        <button class="icon-btn" id="refreshInspectorBtn" type="button" title="Refresh status" aria-label="Refresh status">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M13 8a5 5 0 1 1-1.4-3.5"/>
+            <path d="M13 2.5v2.5h-2.5"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="inspector-body">
+        <section class="inspector-card">
+          <h2 class="card-title">Provider health</h2>
+          <div class="kv-row">
+            <span class="kv-key">Active</span>
+            <span class="kv-val mono" id="inspectorActiveProvider">-</span>
+          </div>
+          <div class="provider-list" id="providerList"></div>
+        </section>
+
+        <section class="inspector-card">
+          <h2 class="card-title">Last agent route</h2>
+          <div class="kv-row">
+            <span class="kv-key">Latency</span>
+            <span class="kv-val mono" id="inspectorLatency">0 ms</span>
+          </div>
+          <div class="route-list" id="routeTraceList">
+            <span class="muted-note">No turns recorded yet.</span>
+          </div>
+        </section>
+
+        <section class="inspector-card">
+          <h2 class="card-title">Memory and profile</h2>
+          <div class="kv-row">
+            <span class="kv-key">User</span>
+            <span class="kv-val" id="inspectorUser">-</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">Mode</span>
+            <span class="kv-val mono" id="inspectorProfileMode">-</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">Persistence</span>
+            <span class="kv-val" id="inspectorPersistence">Saved to history</span>
+          </div>
+        </section>
+      </div>
+    </aside>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>

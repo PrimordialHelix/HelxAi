@@ -16,35 +16,48 @@ class ServerRoutesMixin:
         self._apply_cors_headers()
         self.end_headers()
 
+    def _parse_conversation_id(self, raw_id):
+        try:
+            return int(raw_id)
+        except (TypeError, ValueError) as error:
+            raise ValueError("Invalid conversation ID") from error
+
+    def _handle_rename_conversation(self, raw_id):
+        if not self.conversation_store:
+            self._send_json({"error": "Conversation store unavailable"}, status=503)
+            return
+        try:
+            conversation_id = self._parse_conversation_id(raw_id)
+            data = self._read_json_body()
+        except ValueError as error:
+            self._send_json({"error": str(error)}, status=400)
+            return
+
+        title = data.get("title", "")
+        if not isinstance(title, str):
+            self._send_json({"error": "Title must be a string"}, status=400)
+            return
+
+        renamed = self.conversation_store.rename_conversation(conversation_id, title)
+        if not renamed:
+            self._send_json({"error": "Conversation not found or invalid title"}, status=400)
+            return
+        self._send_json({"conversation": renamed})
+
     def do_GET(self):
         parsed_path = urlparse(self.path)
         path_parts = [part for part in parsed_path.path.strip("/").split("/") if part]
 
         if parsed_path.path == "/":
-            self.send_response(200)
-            self.send_header("Content-type", "text/html")
-            self._apply_cors_headers()
-            self.end_headers()
-            with open(self.UI_FILE, "rb") as file:
-                self.wfile.write(file.read())
+            self._serve_static_file(self.UI_FILE, "text/html")
             return
 
         if parsed_path.path == "/styles.css":
-            self.send_response(200)
-            self.send_header("Content-type", "text/css")
-            self._apply_cors_headers()
-            self.end_headers()
-            with open(self.UI_STYLES_FILE, "rb") as file:
-                self.wfile.write(file.read())
+            self._serve_static_file(self.UI_STYLES_FILE, "text/css")
             return
 
         if parsed_path.path == "/app.js":
-            self.send_response(200)
-            self.send_header("Content-type", "application/javascript")
-            self._apply_cors_headers()
-            self.end_headers()
-            with open(self.UI_SCRIPT_FILE, "rb") as file:
-                self.wfile.write(file.read())
+            self._serve_static_file(self.UI_SCRIPT_FILE, "application/javascript")
             return
 
         if parsed_path.path == "/favicon.ico":
@@ -60,6 +73,7 @@ class ServerRoutesMixin:
                 int(value or 0) for value in (usage_status.get("total", {}) or {}).values()
             )
             orchestrator = self._get_orchestrator()
+            last_trace = getattr(orchestrator, "last_trace", None) or {}
             if self.brain:
                 try:
                     provider_status = self.brain.get_provider_status()
@@ -77,8 +91,10 @@ class ServerRoutesMixin:
                     "model": model,
                     "tokens": total_tokens,
                     "provider_status": self._compact_provider_status(provider_status),
-                    "route": orchestrator.last_trace.get("route", []),
-                    "avatar_state": orchestrator.last_trace.get("avatar_state", {}),
+                    "route": last_trace.get("route", []),
+                    "latency_ms": last_trace.get("latency_ms", 0),
+                    "avatar_state": last_trace.get("avatar_state", {}),
+                    "profile": self._profile_payload(self.brain),
                 }
             )
             return
@@ -121,8 +137,10 @@ class ServerRoutesMixin:
             conversation = None
             if self.conversation_store:
                 try:
-                    conversation = self.conversation_store.get_conversation(int(path_parts[2]))
-                except (TypeError, ValueError) as error:
+                    conversation = self.conversation_store.get_conversation(
+                        self._parse_conversation_id(path_parts[2])
+                    )
+                except ValueError as error:
                     logging.warning("Invalid conversation_id in GET %r: %s", path_parts[2], error)
             if not conversation or conversation.get("is_private"):
                 self._send_json({"error": "Conversation not found"}, status=404)
@@ -130,7 +148,7 @@ class ServerRoutesMixin:
             self._send_json({"conversation": conversation})
             return
 
-        super().do_GET()
+        self._send_json({"error": "Not Found"}, status=404)
 
     def do_POST(self):
         parsed_path = urlparse(self.path)
@@ -139,10 +157,14 @@ class ServerRoutesMixin:
         if parsed_path.path == "/api/chat":
             try:
                 data = self._read_json_body()
-                user_message = data.get("message", "").strip()
+                raw_message = data.get("message", "")
+                if not isinstance(raw_message, str):
+                    raise ValueError("Message must be a string")
+                user_message = raw_message.strip()
                 conversation_id = data.get("conversation_id")
                 requested_private = bool(data.get("private_chat", False))
                 web_search = bool(data.get("web_search", False))
+                mode = data.get("mode", "normal")
 
                 logging.info(
                     "chat_post_received conv=%s message_length=%s",
@@ -155,6 +177,7 @@ class ServerRoutesMixin:
                     conversation_id=conversation_id,
                     private_mode=requested_private,
                     web_search=web_search,
+                    mode=mode,
                 )
 
                 if "error" in result:
@@ -178,10 +201,14 @@ class ServerRoutesMixin:
         if parsed_path.path == "/api/chat/stream":
             try:
                 data = self._read_json_body()
-                user_message = data.get("message", "").strip()
+                raw_message = data.get("message", "")
+                if not isinstance(raw_message, str):
+                    raise ValueError("Message must be a string")
+                user_message = raw_message.strip()
                 conversation_id = data.get("conversation_id")
                 requested_private = bool(data.get("private_chat", False))
                 web_search = bool(data.get("web_search", False))
+                mode = data.get("mode", "normal")
 
                 logging.info(
                     "chat_stream_received conv=%s message_length=%s",
@@ -195,18 +222,21 @@ class ServerRoutesMixin:
                     private_mode=requested_private,
                     web_search=web_search,
                     stream=True,
+                    mode=mode,
                 )
 
                 if "error" in result:
                     self._send_json(result, status=result.get("status", 400))
                     return
 
-                self._write_sse_event("chunk", "Helx is thinking...")
+                if not self._write_sse_event("status", {"message": "Streaming response..."}):
+                    return
                 response_text = result["response"]
                 chunk_size = 32
                 for index in range(0, len(response_text), chunk_size):
-                    self._write_sse_event("chunk", response_text[index : index + chunk_size])
-                    time.sleep(0.01)
+                    if not self._write_sse_event("chunk", response_text[index : index + chunk_size]):
+                        return
+                    time.sleep(0.005)
                 self._write_sse_event("done", result)
                 self.close_connection = True
             except ValueError as error:
@@ -232,6 +262,9 @@ class ServerRoutesMixin:
                 self._send_json({"error": str(error)}, status=400)
                 return
             title = data.get("title")
+            if title is not None and not isinstance(title, str):
+                self._send_json({"error": "Title must be a string"}, status=400)
+                return
             conversation = self.conversation_store.create_conversation(
                 title=title, is_private=bool(data.get("is_private", False))
             )
@@ -240,20 +273,34 @@ class ServerRoutesMixin:
             return
 
         if parsed_path.path == "/api/tts":
-            data = self._read_json_body()
-            payload = speak_text(data.get("text", ""), blocking=bool(data.get("blocking", False)))
+            try:
+                data = self._read_json_body()
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            payload = speak_text(
+                str(data.get("text", "")), blocking=bool(data.get("blocking", False))
+            )
             self._send_json(payload)
             return
 
         if parsed_path.path == "/api/stt":
-            data = self._read_json_body()
+            try:
+                data = self._read_json_body()
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
             payload = transcribe_speech(data.get("transcript"))
             self._send_json(payload)
             return
 
         if parsed_path.path == "/api/tools/google-search":
-            data = self._read_json_body()
-            query = data.get("query", "")
+            try:
+                data = self._read_json_body()
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            query = str(data.get("query", ""))
             try:
                 results = search_google(query)
                 self._send_json({"query": query, "results": results})
@@ -263,8 +310,12 @@ class ServerRoutesMixin:
             return
 
         if parsed_path.path == "/api/tools/local-action":
-            data = self._read_json_body()
-            query = data.get("query", "")
+            try:
+                data = self._read_json_body()
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            query = str(data.get("query", ""))
             orchestrator = self._get_orchestrator()
             result = orchestrator.local_actions.execute(query)
             if not result:
@@ -278,17 +329,7 @@ class ServerRoutesMixin:
             and path_parts[:2] == ["api", "conversations"]
             and path_parts[3] == "rename"
         ):
-            if not self.conversation_store:
-                self._send_json({"error": "Conversation store unavailable"}, status=503)
-                return
-            data = self._read_json_body()
-            renamed = self.conversation_store.rename_conversation(
-                int(path_parts[2]), data.get("title", "")
-            )
-            if not renamed:
-                self._send_json({"error": "Conversation not found or invalid title"}, status=400)
-                return
-            self._send_json({"conversation": renamed})
+            self._handle_rename_conversation(path_parts[2])
             return
 
         self._send_json({"error": "Not Found"}, status=404)
@@ -302,17 +343,7 @@ class ServerRoutesMixin:
             and path_parts[:2] == ["api", "conversations"]
             and path_parts[3] == "rename"
         ):
-            if not self.conversation_store:
-                self._send_json({"error": "Conversation store unavailable"}, status=503)
-                return
-            data = self._read_json_body()
-            renamed = self.conversation_store.rename_conversation(
-                int(path_parts[2]), data.get("title", "")
-            )
-            if not renamed:
-                self._send_json({"error": "Conversation not found or invalid title"}, status=400)
-                return
-            self._send_json({"conversation": renamed})
+            self._handle_rename_conversation(path_parts[2])
             return
 
         self._send_json({"error": "Not Found"}, status=404)
@@ -322,8 +353,13 @@ class ServerRoutesMixin:
         path_parts = [part for part in parsed_path.path.strip("/").split("/") if part]
 
         if len(path_parts) == 3 and path_parts[:2] == ["api", "conversations"]:
+            try:
+                conversation_id = self._parse_conversation_id(path_parts[2])
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
             deleted = (
-                self.conversation_store.delete_conversation(int(path_parts[2]))
+                self.conversation_store.delete_conversation(conversation_id)
                 if self.conversation_store
                 else False
             )
