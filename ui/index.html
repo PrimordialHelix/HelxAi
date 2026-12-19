@@ -8,7 +8,7 @@
 </head>
 <body>
   <div class="studio-shell" id="studioShell">
-    <aside class="sidebar" id="sidebar" aria-label="Conversations">
+    <aside class="sidebar" id="sidebar" aria-label="Navigation and conversations">
       <div class="sidebar-header">
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">H</span>
@@ -20,6 +20,19 @@
           </svg>
         </button>
       </div>
+
+      <nav class="sidebar-nav" aria-label="Studio views">
+        <button class="nav-item is-active" id="navChatBtn" type="button" data-view="chat">
+          <span>Chat</span>
+        </button>
+        <button class="nav-item" id="navModelsBtn" type="button" data-view="models">
+          <span>Models</span>
+          <span class="nav-badge mono" id="sidebarModelsCount">0</span>
+        </button>
+        <button class="nav-item" id="navSettingsBtn" type="button" data-view="settings">
+          <span>Settings</span>
+        </button>
+      </nav>
 
       <div class="sidebar-search">
         <input
@@ -50,25 +63,24 @@
             </svg>
           </button>
 
-          <div class="status-pill" id="statusPill" title="Active provider status">
+          <button class="status-pill" id="statusPill" type="button" title="Open Models view">
             <span class="dot" id="statusDot"></span>
             <span class="pill-label" id="modelLabel">Connecting...</span>
-          </div>
+          </button>
 
           <div class="metric-pill" title="Total tokens">
             <span class="metric-key">Tokens</span>
-            <span class="metric-val" id="tokenCounter">0</span>
+            <span class="metric-val mono" id="tokenCounter">0</span>
           </div>
         </div>
 
         <div class="topbar-right">
-          <button
-            class="toggle-pill"
-            id="modelsBtn"
-            type="button"
-            title="Manage local models"
-          >
+          <button class="toggle-pill" id="modelsBtn" type="button" title="Open Models Hub">
             <span>Models</span>
+          </button>
+
+          <button class="toggle-pill" id="settingsBtn" type="button" title="Open Settings">
+            <span>Settings</span>
           </button>
 
           <button
@@ -98,93 +110,351 @@
         </div>
       </header>
 
-      <section class="setup-banner" id="setupBanner" aria-label="Local model setup" hidden>
-        <div class="setup-banner-main">
-          <div class="setup-banner-copy">
-            <strong class="setup-title" id="setupTitle">No local model installed</strong>
-            <span class="setup-desc" id="setupDesc">Download the recommended local model for this PC to chat offline.</span>
-          </div>
-          <div class="setup-banner-actions">
-            <button class="send-btn" id="setupDownloadBtn" type="button">Download recommended</button>
-            <button class="tool-btn" id="setupCancelBtn" type="button" hidden>Cancel</button>
-            <button class="tool-btn" id="setupManageBtn" type="button">All models</button>
-            <button class="error-dismiss" id="dismissSetupBtn" type="button" aria-label="Dismiss setup">Dismiss</button>
-          </div>
-        </div>
-        <div class="setup-progress" id="setupProgressWrap" hidden>
-          <div class="progress-track"><div class="progress-fill" id="setupProgressBar"></div></div>
-          <span class="mono setup-progress-text" id="setupProgressText">0%</span>
-        </div>
-      </section>
-
-      <main class="chat-canvas" id="chatCanvas">
-        <div class="chat-stream" id="chatStream">
-          <section class="empty-state" id="emptyState">
-            <h1 class="empty-title">HelxAI Local Studio</h1>
-            <p class="empty-subtitle">Local-first assistant with multi-provider routing, conversation memory, and offline tools.</p>
-            <div class="starter-grid">
-              <button class="starter-card" type="button" data-prompt="Summarize the architecture of this repository and how requests flow through it.">
-                <span class="starter-title">Inspect architecture</span>
-                <span class="starter-desc">Trace request flow from server to brain</span>
-              </button>
-              <button class="starter-card" type="button" data-prompt="Create a 90-minute focused study plan for linear algebra eigenvalues and eigenvectors.">
-                <span class="starter-title">Build a study plan</span>
-                <span class="starter-desc">Time-boxed schedule with clear checkpoints</span>
-              </button>
-              <button class="starter-card" type="button" data-prompt="Write a clean Python function to parse Server-Sent Events incrementally without external packages.">
-                <span class="starter-title">Draft Python code</span>
-                <span class="starter-desc">Self-contained snippet with copyable block</span>
-              </button>
+      <div class="view-pane" id="chatView">
+        <section class="setup-banner" id="setupBanner" aria-label="Local model setup" hidden>
+          <div class="setup-banner-main">
+            <div class="setup-banner-copy">
+              <strong class="setup-title" id="setupTitle">No local model installed</strong>
+              <span class="setup-desc" id="setupDesc">Download the recommended local model for this PC to chat offline.</span>
             </div>
-          </section>
-        </div>
-      </main>
+            <div class="setup-banner-actions">
+              <button class="primary-btn" id="setupDownloadBtn" type="button">Download recommended</button>
+              <button class="ghost-btn" id="setupCancelBtn" type="button" hidden>Cancel</button>
+              <button class="ghost-btn" id="setupManageBtn" type="button">All models</button>
+              <button class="error-dismiss" id="dismissSetupBtn" type="button" aria-label="Dismiss setup">Dismiss</button>
+            </div>
+          </div>
+          <div class="setup-progress" id="setupProgressWrap" hidden>
+            <div class="progress-track"><div class="progress-fill" id="setupProgressBar"></div></div>
+            <span class="mono setup-progress-text" id="setupProgressText">0%</span>
+          </div>
+        </section>
 
-      <footer class="composer-area">
-        <div class="error-banner" id="errorBanner" role="alert" hidden>
-          <span class="error-text" id="errorText"></span>
-          <button class="error-dismiss" id="dismissErrorBtn" type="button" aria-label="Dismiss error">Dismiss</button>
-        </div>
+        <main class="chat-canvas" id="chatCanvas">
+          <div class="chat-stream" id="chatStream">
+            <section class="empty-state" id="emptyState">
+              <h1 class="empty-title">HelxAI Local Studio</h1>
+              <p class="empty-subtitle">Local-first assistant with hardware-aware model management, conversation memory, and multi-provider routing.</p>
+              <div class="starter-grid">
+                <button class="starter-card" type="button" data-prompt="Summarize the architecture of this repository and how requests flow through it.">
+                  <span class="starter-title">Inspect architecture</span>
+                  <span class="starter-desc">Trace request flow from server to brain</span>
+                </button>
+                <button class="starter-card" type="button" data-prompt="Create a 90-minute focused study plan for linear algebra eigenvalues and eigenvectors.">
+                  <span class="starter-title">Build a study plan</span>
+                  <span class="starter-desc">Time-boxed schedule with clear checkpoints</span>
+                </button>
+                <button class="starter-card" type="button" data-prompt="Write a clean Python function to parse Server-Sent Events incrementally without external packages.">
+                  <span class="starter-title">Draft Python code</span>
+                  <span class="starter-desc">Self-contained snippet with copyable block</span>
+                </button>
+              </div>
+            </section>
+          </div>
+        </main>
 
-        <form class="composer-box" id="composerForm">
-          <textarea
-            id="promptInput"
-            rows="1"
-            placeholder="Message HelxAI... (Enter to send, Shift+Enter for newline)"
-            aria-label="Message input"
-          ></textarea>
+        <footer class="composer-area">
+          <div class="error-banner" id="errorBanner" role="alert" hidden>
+            <span class="error-text" id="errorText"></span>
+            <button class="error-dismiss" id="dismissErrorBtn" type="button" aria-label="Dismiss error">Dismiss</button>
+          </div>
 
-          <div class="composer-toolbar">
-            <div class="composer-controls">
+          <div class="composer-shell">
+            <div class="composer-topbar">
               <div class="mode-group" role="radiogroup" aria-label="Response mode">
                 <button class="mode-btn is-active" type="button" data-mode="normal" aria-pressed="true">Normal</button>
+                <button class="mode-btn" type="button" data-mode="agent" aria-pressed="false">Agent</button>
                 <button class="mode-btn" type="button" data-mode="planner" aria-pressed="false">Planner</button>
                 <button class="mode-btn" type="button" data-mode="online" aria-pressed="false">Online</button>
               </div>
 
-              <button
-                class="tool-btn"
-                id="voiceToggleBtn"
-                type="button"
-                aria-pressed="false"
-                title="Speak assistant responses"
-                hidden
-              >
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5">
-                  <path d="M3 6.5h2.5L9 3.5v9l-3.5-3H3z"/>
-                  <path d="M11.5 5.5a3.5 3.5 0 0 1 0 5"/>
-                </svg>
-                <span id="voiceLabel">Voice off</span>
-              </button>
+              <div class="composer-topbar-right">
+                <span class="context-meter mono" id="contextMeter" title="Session tokens vs context limit">0 / 8192 ctx</span>
+                <button class="mini-icon-btn" id="composerInspectorBtn" type="button" title="Toggle Memory & Inspector">Inspector</button>
+                <button class="mini-icon-btn" id="composerModelsBtn" type="button" title="Open Models Hub">Models</button>
+                <button class="mini-icon-btn" id="composerSettingsBtn" type="button" title="Open Settings">Settings</button>
+              </div>
             </div>
 
-            <div class="composer-actions">
-              <button class="stop-btn" id="stopBtn" type="button" hidden>Stop</button>
-              <button class="send-btn" id="sendBtn" type="submit">Send</button>
+            <form class="composer-box" id="composerForm">
+              <textarea
+                id="promptInput"
+                rows="1"
+                placeholder="Message HelxAI... (Enter to send, Shift+Enter for newline)"
+                aria-label="Message input"
+              ></textarea>
+
+              <div class="composer-bottom">
+                <div class="composer-bottom-left">
+                  <button
+                    class="tool-btn"
+                    id="voiceToggleBtn"
+                    type="button"
+                    aria-pressed="false"
+                    title="Speak assistant responses"
+                    hidden
+                  >
+                    <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5">
+                      <path d="M3 6.5h2.5L9 3.5v9l-3.5-3H3z"/>
+                      <path d="M11.5 5.5a3.5 3.5 0 0 1 0 5"/>
+                    </svg>
+                    <span id="voiceLabel">Voice</span>
+                  </button>
+
+                  <button
+                    class="tool-btn is-active"
+                    id="thinkToggleBtn"
+                    type="button"
+                    aria-pressed="true"
+                    title="Show reasoning traces when available"
+                  >
+                    <span>Think</span>
+                  </button>
+                </div>
+
+                <div class="composer-bottom-right">
+                  <span class="composer-meta mono" id="composerTempLabel">Temp: 0.10</span>
+                  <button class="model-status-pill" id="composerModelPill" type="button" title="Switch local model">
+                    <span class="dot dot-ok" id="composerModelDot"></span>
+                    <span id="composerModelText">Local ready</span>
+                  </button>
+                  <button class="stop-btn" id="stopBtn" type="button" hidden>Stop</button>
+                  <button class="primary-btn" id="sendBtn" type="submit">Send</button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </footer>
+      </div>
+
+      <section class="view-pane full-view" id="modelsView" aria-label="Models Hub" hidden>
+        <div class="subview-header">
+          <div class="subview-title-group">
+            <button class="back-btn" id="modelsBackBtn" type="button">&#8592; Models</button>
+            <div class="segmented-switch" role="tablist" aria-label="Model list view">
+              <button class="seg-btn is-active" id="tabGetNewBtn" type="button" data-model-tab="catalog" aria-selected="true">Get new</button>
+              <button class="seg-btn" id="tabInstalledBtn" type="button" data-model-tab="installed" aria-selected="false">Installed (0)</button>
             </div>
           </div>
-        </form>
-      </footer>
+
+          <div class="models-search-bar">
+            <select id="modelSearchSource" class="compact-select" aria-label="Search source">
+              <option value="catalog">Curated Hub</option>
+              <option value="huggingface">Hugging Face GGUF</option>
+              <option value="ollama">Local Ollama</option>
+            </select>
+            <input
+              id="modelSearchInput"
+              type="search"
+              placeholder="Search Hugging Face GGUF or Ollama..."
+              autocomplete="off"
+              aria-label="Search models"
+            >
+            <button class="ghost-btn" id="modelSearchBtn" type="button">Search</button>
+          </div>
+        </div>
+
+        <div class="hardware-strip mono" id="modelsHardwareStrip">Detecting CPU, GPU, RAM, and storage...</div>
+
+        <div class="models-progress-banner" id="modelsProgressWrap" hidden>
+          <div class="kv-row">
+            <span class="mono" id="modelsProgressLabel">Downloading...</span>
+            <button class="stop-btn" id="modelsCancelBtn" type="button">Cancel</button>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="modelsProgressBar"></div></div>
+        </div>
+
+        <div class="filter-bar">
+          <div class="filter-group" id="sizeFilterGroup" role="group" aria-label="Size filter">
+            <button class="filter-chip is-active" type="button" data-size="all">All</button>
+            <button class="filter-chip" type="button" data-size="fits" id="fitsPcFilterBtn">Fits my PC</button>
+            <button class="filter-chip" type="button" data-size="tiny">Tiny (&lt;=4 GB)</button>
+            <button class="filter-chip" type="button" data-size="small">Small (4-10 GB)</button>
+            <button class="filter-chip" type="button" data-size="medium">Medium (10-20 GB)</button>
+            <button class="filter-chip" type="button" data-size="big">Big (&gt;20 GB)</button>
+          </div>
+
+          <div class="filter-row-bottom">
+            <div class="filter-group" id="capFilterGroup" role="group" aria-label="Capability filter">
+              <button class="filter-chip is-active" type="button" data-cap="all">All</button>
+              <button class="filter-chip" type="button" data-cap="tools">Agent &amp; tools</button>
+              <button class="filter-chip" type="button" data-cap="vision">Vision</button>
+              <button class="filter-chip" type="button" data-cap="fast">Small &amp; fast</button>
+            </div>
+            <div class="cap-legend mono">
+              <span>[T] Tools</span>
+              <span>[V] Vision</span>
+              <span>[C] CPU-friendly</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="models-scroll">
+          <div class="models-grid" id="modelsGrid"></div>
+        </div>
+      </section>
+
+      <section class="view-pane full-view" id="settingsView" aria-label="Settings" hidden>
+        <div class="subview-header">
+          <div class="subview-title-group">
+            <button class="back-btn" id="settingsBackBtn" type="button">&#8592; Settings</button>
+            <span class="muted-note mono" id="settingsStatusNote"></span>
+          </div>
+          <button class="primary-btn" id="saveSettingsBtn" type="button">Save settings</button>
+        </div>
+
+        <div class="settings-layout">
+          <nav class="settings-nav" aria-label="Settings categories">
+            <button class="settings-cat-btn is-active" type="button" data-settings-tab="general">General</button>
+            <button class="settings-cat-btn" type="button" data-settings-tab="backends">AI Backends</button>
+            <button class="settings-cat-btn" type="button" data-settings-tab="agent">Agent</button>
+            <button class="settings-cat-btn" type="button" data-settings-tab="voice">Voice</button>
+          </nav>
+
+          <div class="settings-content">
+            <div class="settings-panel" data-settings-panel="general">
+              <div class="settings-card">
+                <h2 class="settings-card-title">Appearance</h2>
+                <div class="form-grid">
+                  <label class="form-field">
+                    <span>Accent theme</span>
+                    <select id="setAccentTheme">
+                      <option value="studio-dark">Emerald Obsidian (Default)</option>
+                      <option value="cyan-slate">Cyan Slate</option>
+                      <option value="amber-mono">Amber Mono</option>
+                    </select>
+                  </label>
+                  <label class="form-toggle">
+                    <input type="checkbox" id="setCompactMode">
+                    <span>Compact message density</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="settings-card">
+                <h2 class="settings-card-title">Generation</h2>
+                <div class="form-grid">
+                  <label class="form-field">
+                    <span>Temperature (0.0 - 2.0)</span>
+                    <input type="number" id="setTemperature" min="0" max="2" step="0.05" value="0.1">
+                  </label>
+                  <label class="form-field">
+                    <span>Top-K (1 - 500)</span>
+                    <input type="number" id="setTopK" min="1" max="500" step="1" value="50">
+                  </label>
+                  <label class="form-field">
+                    <span>Repeat Penalty (0.5 - 2.5)</span>
+                    <input type="number" id="setRepeatPenalty" min="0.5" max="2.5" step="0.05" value="1.1">
+                  </label>
+                  <label class="form-field">
+                    <span>Context Limit (tokens)</span>
+                    <input type="number" id="setContextLimit" min="512" max="262144" step="512" value="8192">
+                  </label>
+                </div>
+              </div>
+
+              <div class="settings-card">
+                <h2 class="settings-card-title">Hardware</h2>
+                <div class="mono settings-readout" id="settingsHardwareReadout">Loading hardware profile...</div>
+              </div>
+
+              <div class="settings-card">
+                <h2 class="settings-card-title">Privacy &amp; Chat Backup</h2>
+                <div class="form-stack">
+                  <label class="form-toggle">
+                    <input type="checkbox" id="setDefaultPrivate">
+                    <span>Start new sessions in Private Mode by default</span>
+                  </label>
+                  <div class="inline-actions">
+                    <button class="ghost-btn" id="exportBackupBtn" type="button">Export conversations JSON</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-card">
+                <h2 class="settings-card-title">Troubleshoot</h2>
+                <div class="form-stack">
+                  <div class="mono settings-readout" id="settingsPathReadout">Settings path: -</div>
+                  <div class="inline-actions">
+                    <button class="ghost-btn" id="runHealthCheckBtn" type="button">Run health check</button>
+                    <span class="mono muted-note" id="healthCheckResult"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-panel" data-settings-panel="backends" hidden>
+              <div class="settings-card">
+                <h2 class="settings-card-title">Local Runtime</h2>
+                <div class="form-grid">
+                  <label class="form-field">
+                    <span>Preferred backend</span>
+                    <select id="setPreferredBackend">
+                      <option value="auto">Auto</option>
+                      <option value="llama-server">llama-server (OpenAI-compatible)</option>
+                      <option value="ollama">Ollama</option>
+                      <option value="lm-studio">LM Studio</option>
+                    </select>
+                  </label>
+                  <label class="form-field">
+                    <span>Local OpenAI-compatible Base URL</span>
+                    <input type="text" id="setLocalLlmUrl" placeholder="127.0.0.1:8081/v1">
+                  </label>
+                  <label class="form-field">
+                    <span>Ollama Base URL</span>
+                    <input type="text" id="setOllamaUrl" placeholder="localhost:11434">
+                  </label>
+                </div>
+                <div class="inline-actions">
+                  <button class="ghost-btn" id="testBackendBtn" type="button">Test connection</button>
+                  <span class="mono muted-note" id="backendTestResult"></span>
+                </div>
+              </div>
+
+              <div class="settings-card">
+                <h2 class="settings-card-title">Models Folder &amp; Hosted Keys</h2>
+                <div class="mono settings-readout" id="settingsModelsDirReadout">Models folder: -</div>
+                <div class="api-keys-list" id="settingsApiKeysList"></div>
+              </div>
+            </div>
+
+            <div class="settings-panel" data-settings-panel="agent" hidden>
+              <div class="settings-card">
+                <h2 class="settings-card-title">Agent &amp; Search</h2>
+                <div class="form-grid">
+                  <label class="form-field">
+                    <span>Search Provider</span>
+                    <select id="setSearchProvider">
+                      <option value="auto">Auto (Serper -&gt; Brave -&gt; HTML)</option>
+                      <option value="serper">Serper</option>
+                      <option value="brave">Brave</option>
+                      <option value="html">HTML Fallback</option>
+                    </select>
+                  </label>
+                  <label class="form-toggle">
+                    <input type="checkbox" id="setThinkingEnabled">
+                    <span>Enable visible reasoning traces (&lt;think&gt;)</span>
+                  </label>
+                </div>
+                <div class="mono settings-readout" id="settingsMemoryReadout">Memory status: Active (local session &amp; conversation store)</div>
+              </div>
+            </div>
+
+            <div class="settings-panel" data-settings-panel="voice" hidden>
+              <div class="settings-card">
+                <h2 class="settings-card-title">Voice (TTS / STT)</h2>
+                <div class="form-stack">
+                  <label class="form-toggle">
+                    <input type="checkbox" id="setVoiceEnabled">
+                    <span>Enable voice playback in chat composer</span>
+                  </label>
+                  <div class="mono settings-readout" id="settingsVoiceReadout">Checking voice engine...</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
 
     <aside class="inspector" id="inspector" aria-label="Session inspector">
@@ -236,30 +506,6 @@
         </section>
       </div>
     </aside>
-  </div>
-
-  <div class="modal-backdrop" id="modelsModal" role="dialog" aria-modal="true" aria-labelledby="modelsModalTitle" hidden>
-    <div class="modal-dialog">
-      <div class="modal-header">
-        <div>
-          <h2 class="modal-title" id="modelsModalTitle">Local Models</h2>
-          <div class="muted-note mono" id="modelsMetaLine">Detecting hardware...</div>
-        </div>
-        <button class="icon-btn" id="closeModelsBtn" type="button" aria-label="Close models panel">
-          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6">
-            <path d="M4 4l8 8M12 4l-8 8"/>
-          </svg>
-        </button>
-      </div>
-      <div class="modal-progress" id="modalProgressWrap" hidden>
-        <div class="kv-row">
-          <span class="mono" id="modalProgressLabel">Downloading...</span>
-          <button class="stop-btn" id="modalCancelBtn" type="button">Cancel</button>
-        </div>
-        <div class="progress-track"><div class="progress-fill" id="modalProgressBar"></div></div>
-      </div>
-      <div class="modal-body" id="modelsModalList"></div>
-    </div>
   </div>
 
   <script src="app.js"></script>

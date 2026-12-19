@@ -1,5 +1,8 @@
 # Build portable Windows desktop bundle: dist\HelxAI\HelxAI.exe
 # Compatible with Windows PowerShell 5.1+
+param(
+    [switch]$CreateDesktopShortcut
+)
 
 $ErrorActionPreference = "Stop"
 
@@ -29,10 +32,12 @@ $PyInstallerArgs = @(
     "--clean",
     "--onedir",
     "--noconsole",
+    "--windowed",
     "--name", "HelxAI",
     "--paths", $RepoRoot,
     "--hidden-import", "helxai.server.app",
-    "--hidden-import", "helxai.desktop"
+    "--hidden-import", "helxai.desktop",
+    "--hidden-import", "helxai.system.hardware"
 )
 
 foreach ($AssetDir in @("ui", "knowledge", "assets")) {
@@ -43,6 +48,7 @@ foreach ($AssetDir in @("ui", "knowledge", "assets")) {
     }
 }
 
+$IconFile = $null
 $AssetsRoot = Join-Path $RepoRoot "assets"
 if (Test-Path $AssetsRoot) {
     $IconFile = Get-ChildItem -Path $AssetsRoot -Filter "*.ico" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -65,9 +71,26 @@ try {
 }
 
 $BuiltExe = Join-Path $RepoRoot "dist\HelxAI\HelxAI.exe"
-if (Test-Path $BuiltExe) {
-    Write-Host "Build complete: $BuiltExe"
-} else {
+if (-not (Test-Path $BuiltExe)) {
     Write-Error "Build finished without producing $BuiltExe"
     exit 1
+}
+
+Write-Host "Build complete: $BuiltExe"
+
+if ($CreateDesktopShortcut) {
+    $DesktopDir = [Environment]::GetFolderPath("Desktop")
+    $ShortcutPath = Join-Path $DesktopDir "HelxAI.lnk"
+    $WshShell = New-Object -ComObject WScript.Shell
+    $Shortcut = $WshShell.CreateShortcut($ShortcutPath)
+    $Shortcut.TargetPath = $BuiltExe
+    $Shortcut.WorkingDirectory = Split-Path -Parent $BuiltExe
+    $Shortcut.Description = "HelxAI Studio"
+    if ($null -ne $IconFile) {
+        $Shortcut.IconLocation = $IconFile.FullName
+    }
+    $Shortcut.Save()
+    Write-Host "Desktop shortcut created: $ShortcutPath"
+} else {
+    Write-Host "To create a Desktop shortcut with zero CMD window, run: .\scripts\build_exe.ps1 -CreateDesktopShortcut"
 }

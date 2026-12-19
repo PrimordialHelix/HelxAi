@@ -52,10 +52,12 @@ other Windows PCs without installing Python:
 
 ```powershell
 python -m pip install -r requirements-desktop.txt
-.\scripts\build_exe.ps1
+.\scripts\build_exe.ps1 -CreateDesktopShortcut
 ```
 
-The build packages `ui/`, `knowledge/`, and `assets/` into `dist\HelxAI\`. When
+The build packages `ui/`, `knowledge/`, and `assets/` into `dist\HelxAI\` using
+`--noconsole --windowed` (no Command Prompt or PowerShell window on launch). Pass
+`-CreateDesktopShortcut` to place a `HelxAI.lnk` shortcut on your Desktop. When
 launched from the frozen executable, user conversations, memory, settings, and
 downloaded models are stored in `%LOCALAPPDATA%\HelxAI` so the folder works from
 any location. To share it with another Windows PC, zip the entire `dist\HelxAI\`

@@ -381,3 +381,43 @@ def test_health_endpoint_returns_ok_immediately(route_server):
     response = requests.get(f"{route_server}/api/health", timeout=2.5)
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_ui_assets_have_zero_innerhtml_sinks_and_valid_api_routes(route_server):
+    from pathlib import Path
+
+    ui_root = Path(__file__).resolve().parent.parent / "ui"
+    routes_src = (
+        Path(__file__).resolve().parent.parent / "helxai" / "server" / "routes.py"
+    ).read_text(encoding="utf-8")
+
+    forbidden = ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write")
+    for filename in ("index.html", "app.js"):
+        content = (ui_root / filename).read_text(encoding="utf-8")
+        for sink in forbidden:
+            assert sink not in content, f"Forbidden DOM sink {sink} found in ui/{filename}"
+
+    app_js = (ui_root / "app.js").read_text(encoding="utf-8")
+    expected_routes = [
+        "/api/health",
+        "/api/status",
+        "/api/hardware",
+        "/api/settings",
+        "/api/models",
+        "/api/models/search",
+        "/api/models/download",
+        "/api/models/cancel",
+        "/api/models/select",
+        "/api/conversations",
+        "/api/chat/stream",
+        "/api/voice/status",
+        "/api/tts",
+        "/api/orchestrator/status",
+    ]
+    for route in expected_routes:
+        assert route in app_js, f"Expected UI call to {route}"
+        assert route in routes_src, f"Expected backend handler for {route}"
+
+    assert requests.get(f"{route_server}/", timeout=5).status_code == 200
+    assert requests.get(f"{route_server}/styles.css", timeout=5).status_code == 200
+    assert requests.get(f"{route_server}/app.js", timeout=5).status_code == 200
