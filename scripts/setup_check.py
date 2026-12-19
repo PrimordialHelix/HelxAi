@@ -16,7 +16,7 @@ from typing import List, Sequence, Tuple
 PROJECT_DIR = Path(__file__).resolve().parent
 REQUIREMENTS_FILE = PROJECT_DIR / "requirements.txt"
 MIN_PYTHON = (3, 10)
-REQUIRED_DIRS = ("app", "config", "data", "memory", "ui", "LogCon", "Helx", "Helx\\HelxAi", "Helx\\Ollama")
+REQUIRED_DIRS = ("helxai", "config", "data", "ui", "LogCon", "Helx", "Helx\\HelxAi", "Helx\\Ollama")
 REQUIRED_FILES = (
     "main.py",
     "requirements.txt",

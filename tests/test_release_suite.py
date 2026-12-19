@@ -5,13 +5,13 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from app.brain.knowledge_agent import KnowledgeAgent
-from app.brain.model_router import ModelRouter
-from app.brain.planner_agent import PlannerAgent
-from app.helx_server import HelxHTTPRequestHandler
-from app.orchestrator.master_orchestrator import HelxMasterOrchestrator
-from memory.conversation_store import ConversationStore
-from memory.identity_memory import IdentityMemory
+from helxai.brain.knowledge_agent import KnowledgeAgent
+from helxai.brain.model_router import ModelRouter
+from helxai.brain.planner_agent import PlannerAgent
+from helxai.memory.conversation_store import ConversationStore
+from helxai.memory.identity_memory import IdentityMemory
+from helxai.orchestrator.master_orchestrator import HelxMasterOrchestrator
+from helxai.server.server import HelxHTTPRequestHandler
 
 
 class _MockRouter:

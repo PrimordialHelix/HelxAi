@@ -41,7 +41,7 @@ if errorlevel 1 (
 )
 
 echo Starting HELX server on port 8080...
-start "HELX Server" cmd /k call %PYTHON_CMD% main.py 8080
+start "HELX Server" cmd /k call %PYTHON_CMD% -m helxai.cli 8080
 
 echo Waiting for HELX to become available...
 set "READY="

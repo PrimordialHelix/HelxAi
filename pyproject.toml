@@ -21,13 +21,10 @@ dependencies = [
 ]
 
 [project.scripts]
-helxai = "main:main"
-
-[tool.setuptools]
-py-modules = ["main"]
+helxai = "helxai.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["app*", "memory*", "speech*", "evaluator*"]
+include = ["helxai*"]
 
 [tool.black]
 line-length = 100
@@ -42,7 +39,7 @@ select = ["E", "F", "I"]
 ignore = ["E501", "E402"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app", "memory", "speech", "evaluator", "personality", "tools"]
+known-first-party = ["helxai"]
 
 [tool.pytest.ini_options]
 addopts = "-ra"

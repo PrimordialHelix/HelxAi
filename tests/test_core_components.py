@@ -1,17 +1,17 @@
 import asyncio
 from datetime import datetime
 
-from app.ai.reasoning_validator import ReasoningValidator
-from app.ai.self_critic import SelfCritic
-from app.database.abstract_db import (
+from helxai.database.abstract_db import (
     ConversationRecord,
     MessageRecord,
     MessageRole,
     UserProfileRecord,
 )
-from app.database.json_adapter import JSONDatabaseAdapter
-from app.database.sqlite_adapter import SQLiteDatabaseAdapter
-from app.tools.safe_calculator import calculate_expression
+from helxai.database.json_adapter import JSONDatabaseAdapter
+from helxai.database.sqlite_adapter import SQLiteDatabaseAdapter
+from helxai.tools.safe_calculator import calculate_expression
+from helxai.validation.reasoning_validator import ReasoningValidator
+from helxai.validation.self_critic import SelfCritic
 
 
 def test_safe_calculator_arithmetic_and_errors():

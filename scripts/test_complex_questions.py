@@ -5,8 +5,10 @@ Test script to ask 5 complex questions to HelxAI and identify/fix issues.
 
 import json
 import time
+from typing import Any, Dict, List
+
 import requests
-from typing import List, Dict, Any
+
 
 class HelxAITester:
     def __init__(self, base_url: str = "http://localhost:8080"):

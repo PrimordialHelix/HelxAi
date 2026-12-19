@@ -32,4 +32,4 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install ruff
-      - run: ruff check app memory tests speech evaluator main.py launcher.py
+      - run: ruff check helxai tests scripts

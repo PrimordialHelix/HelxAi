@@ -33,7 +33,7 @@ python -m pip install -e .
 helxai 8080
 ```
 
-You can also run directly with `python main.py 8080`, or use `launch.bat` and
+You can also run directly with `python -m helxai.cli 8080`, or use `launch.bat` and
 `launch.sh`. Open `http://localhost:8080` in your browser.
 
 ## Configuration
@@ -56,28 +56,30 @@ python -m pip install -r requirements-optional.txt
 
 ## Main areas
 
-- `main.py`: CLI and local server entrypoint.
-- `app/helx_server.py`: HTTP server lifecycle and chat orchestration.
-- `app/server_routes.py`: HTTP route handlers for UI assets, chat, streaming,
-  conversations, voice, and tools.
-- `app/server_helpers.py`: JSON, SSE, CORS, and payload validation helpers.
-- `app/orchestrator/`: request routing and local actions.
-- `app/brain/`: `router.py`, `command_handlers.py`, `context_builder.py`,
+- `helxai/cli.py`: CLI and local server entrypoint (`helxai` / `python -m helxai.cli`).
+- `helxai/server/`: HTTP server lifecycle (`server.py`), route handlers (`routes.py`),
+  and JSON/SSE/CORS helpers (`helpers.py`).
+- `helxai/orchestrator/`: request routing and local actions.
+- `helxai/brain/`: `router.py`, `command_handlers.py`, `context_builder.py`,
   `identity_controls.py`, agents, and `model_router.py`.
-- `app/ai_providers/`: hosted and local provider clients.
-- `app/tools/`: web search and other tools.
-- `memory/`: conversation and user-memory storage.
-- `speech/`: text-to-speech and speech-to-text wrappers.
-- `evaluator/`: live model evaluation and scoring scripts.
-- `ui/reconstructed/`: web interface assets.
+- `helxai/providers/`: hosted and local provider clients.
+- `helxai/personality/`: personality engine and response modes.
+- `helxai/memory/`: conversation and user-memory storage.
+- `helxai/database/`: JSON and SQLite adapters.
+- `helxai/tools/`: web search, calculator, and project debugger.
+- `helxai/validation/`: response validation and self-critique.
+- `helxai/speech/`: text-to-speech and speech-to-text wrappers.
+- `helxai/evaluator/`: live model evaluation and scoring scripts.
+- `helxai/perf/`: scoring accelerator and optional C extension.
+- `ui/`: web interface assets (`index.html`, `styles.css`).
 - `tests/`: automated offline pytest suites.
-- `scripts/`: manual smoke checks, setup verification, and benchmarks.
+- `scripts/`: manual smoke checks, setup verification, export, and benchmarks.
 
 ## HTTP API
 
 The server exposes status, chat, streaming chat, conversation management,
 voice, web-search, and whitelisted local-action endpoints. Routes are
-dispatched in `app/server_routes.py` and served by `app/helx_server.py`.
+dispatched in `helxai/server/routes.py` and served by `helxai/server/server.py`.
 
 ## Checks
 
@@ -86,7 +88,7 @@ Install development dependencies and run the test suite and linter:
 ```sh
 python -m pip install -r requirements-dev.txt
 python -m pytest -v
-ruff check app memory tests speech evaluator main.py launcher.py
+ruff check helxai tests scripts
 ```
 
 Manual live checks live in `scripts/` (`scripts/setup_check.py`,

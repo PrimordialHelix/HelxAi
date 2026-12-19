@@ -1,6 +1,6 @@
 import requests
 
-from app.brain.model_router import ModelRouter
+from helxai.brain.model_router import ModelRouter
 
 
 def _available_providers(*names):

@@ -3,17 +3,13 @@
 
 from __future__ import annotations
 
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
-if str(PROJECT_DIR) not in sys.path:
-    sys.path.insert(0, str(PROJECT_DIR))
-
-from app.orchestrator.local_actions import HelxLocalActions
-from app.orchestrator.master_orchestrator import HelxMasterOrchestrator
+from helxai.orchestrator.local_actions import HelxLocalActions
+from helxai.orchestrator.master_orchestrator import HelxMasterOrchestrator
 
 
 class FakeBrain:

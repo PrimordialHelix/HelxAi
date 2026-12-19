@@ -28,7 +28,7 @@ helxai 8080
 or:
 
 ```sh
-python main.py 8080
+python -m helxai.cli 8080
 ```
 
 The server serves the UI at `http://localhost:8080`. `launch.bat` and
@@ -36,15 +36,16 @@ The server serves the UI at `http://localhost:8080`. `launch.bat` and
 
 ## Request flow
 
-1. `main.py` adds the application directory to the import path and calls
-   `app/helx_server.py`.
-2. `app/server_routes.py` serves `ui/reconstructed/` and dispatches chat,
-   streaming, conversation, status, voice, and tool requests, backed by helpers
-   in `app/server_helpers.py`.
-3. Chat requests pass through `app/orchestrator/` and into `app/brain/router.py`.
+1. `helxai/cli.py` parses CLI options and launches `helxai/server/server.py`.
+2. `helxai/server/routes.py` serves `ui/` and dispatches chat, streaming,
+   conversation, status, voice, and tool requests, backed by helpers in
+   `helxai/server/helpers.py`.
+3. Chat requests pass through `helxai/orchestrator/` and into
+   `helxai/brain/router.py`.
 4. `BrainRouter` combines `identity_controls.py`, `context_builder.py`, and
-   `command_handlers.py` with the agent manager and `app/brain/model_router.py`.
-5. Conversation and user memory use the top-level `memory/` package.
+   `command_handlers.py` with the agent manager and
+   `helxai/brain/model_router.py`.
+5. Conversation and user memory use `helxai/memory/`.
 
 The model router supports Groq, OpenRouter, Cloudflare, and Ollama. External
 providers require their corresponding environment variables. Web search uses
@@ -52,26 +53,30 @@ the configured Serper and Brave APIs before its HTML fallback.
 
 ## Code layout
 
-- `app/helx_server.py`: HTTP server lifecycle and chat orchestration.
-- `app/server_routes.py`: HTTP GET, POST, PUT, DELETE, and OPTIONS handlers.
-- `app/server_helpers.py`: JSON, SSE, CORS, status, and body parsing helpers.
-- `app/orchestrator/`: request routing and local actions.
-- `app/brain/`: `router.py`, `command_handlers.py`, `context_builder.py`,
+- `helxai/cli.py`: CLI entrypoint (`helxai` / `python -m helxai.cli`).
+- `helxai/server/`: `server.py` (HTTP server lifecycle and chat orchestration),
+  `routes.py` (HTTP handlers), and `helpers.py` (JSON, SSE, CORS, validation).
+- `helxai/orchestrator/`: request routing and local actions.
+- `helxai/brain/`: `router.py`, `command_handlers.py`, `context_builder.py`,
   `identity_controls.py`, agent coordination, planning, and model routing.
-- `app/ai_providers/`: provider clients.
-- `app/tools/`: web search and related tools.
-- `app/database/`: JSON and SQLite adapters and database selection.
-- `memory/`: conversation and user-memory stores.
-- `speech/`: text-to-speech and speech-to-text modules.
-- `evaluator/`: live prompt generation, judging, and scoring utilities.
-- `ui/reconstructed/`: browser interface assets.
+- `helxai/providers/`: hosted and local provider clients.
+- `helxai/personality/`: personality engine and response modes.
+- `helxai/memory/`: conversation and user-memory stores.
+- `helxai/database/`: JSON and SQLite adapters and database selection.
+- `helxai/tools/`: web search, calculator, and project debugger.
+- `helxai/validation/`: response validation and self-critique.
+- `helxai/speech/`: text-to-speech and speech-to-text modules.
+- `helxai/evaluator/`: live prompt generation, judging, and scoring utilities.
+- `helxai/perf/`: scoring accelerator and optional C extension.
+- `ui/`: browser interface assets (`index.html`, `styles.css`).
 - `tests/`: automated offline pytest suites.
 - `scripts/`: manual smoke scripts (`scripts/setup_check.py`,
-  `scripts/test_runtime_api_smoke.py`, `scripts/test_complex_questions.py`).
+  `scripts/test_runtime_api_smoke.py`, `scripts/test_complex_questions.py`),
+  conversation export, and benchmarks.
 
 ## API routes
 
-`app/server_routes.py` provides:
+`helxai/server/routes.py` provides:
 
 - `GET /api/status`
 - `GET /api/usage`
@@ -102,7 +107,7 @@ requirements-dev.txt`, then run:
 
 ```sh
 python -m pytest -v
-ruff check app memory tests speech evaluator main.py launcher.py
+ruff check helxai tests scripts
 ```
 
 Manual live checks in `scripts/` (`scripts/setup_check.py`,

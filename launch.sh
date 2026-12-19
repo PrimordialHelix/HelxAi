@@ -16,9 +16,9 @@ else
     exit 1
 fi
 
-if ! "$PYTHON" -c "import flask, requests, dotenv" >/dev/null 2>&1; then
+if ! "$PYTHON" -c "import requests, dotenv" >/dev/null 2>&1; then
     echo "Installing runtime dependencies..."
     "$PYTHON" -m pip install -r requirements.txt
 fi
 
-"$PYTHON" main.py 8080
+"$PYTHON" -m helxai.cli 8080

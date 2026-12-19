@@ -1,8 +1,8 @@
 from types import SimpleNamespace
 
-import speech.speech_to_text as stt_module
-from speech.speech_to_text import SpeechToText
-from speech.text_to_speech import TextToSpeech
+import helxai.speech.speech_to_text as stt_module
+from helxai.speech.speech_to_text import SpeechToText
+from helxai.speech.text_to_speech import TextToSpeech
 
 
 class _FakeTTSEngine:
@@ -18,13 +18,13 @@ class _FakeTTSEngine:
 
 
 def test_tts_rejects_empty_text(monkeypatch):
-    monkeypatch.setattr("speech.text_to_speech.get_tts_engine", lambda: _FakeTTSEngine(True))
+    monkeypatch.setattr("helxai.speech.text_to_speech.get_tts_engine", lambda: _FakeTTSEngine(True))
     tts = TextToSpeech()
     assert tts.speak("   ") == {"spoken": False, "reason": "empty_text"}
 
 
 def test_tts_handles_unavailable_engine(monkeypatch):
-    monkeypatch.setattr("speech.text_to_speech.get_tts_engine", lambda: _FakeTTSEngine(False))
+    monkeypatch.setattr("helxai.speech.text_to_speech.get_tts_engine", lambda: _FakeTTSEngine(False))
     tts = TextToSpeech()
     result = tts.speak("Hello world")
     assert result == {"spoken": False, "reason": "tts_unavailable", "text": "Hello world"}
@@ -32,7 +32,7 @@ def test_tts_handles_unavailable_engine(monkeypatch):
 
 def test_tts_speaks_when_engine_available(monkeypatch):
     fake_engine = _FakeTTSEngine(True)
-    monkeypatch.setattr("speech.text_to_speech.get_tts_engine", lambda: fake_engine)
+    monkeypatch.setattr("helxai.speech.text_to_speech.get_tts_engine", lambda: fake_engine)
     tts = TextToSpeech()
     result = tts.speak("  Hello Helx  ", blocking=True)
     assert result == {"spoken": True, "text": "Hello Helx"}

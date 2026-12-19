@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.helx_server import HelxHTTPRequestHandler
+from helxai.server.server import HelxHTTPRequestHandler
 
 
 def _request_body(body: bytes, content_length: str | None = None):

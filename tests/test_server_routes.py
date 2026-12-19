@@ -5,9 +5,9 @@ from http.server import ThreadingHTTPServer
 import pytest
 import requests
 
-from app.helx_server import HelxHTTPRequestHandler
-from app.orchestrator.master_orchestrator import HelxMasterOrchestrator
-from memory.conversation_store import ConversationStore
+from helxai.memory.conversation_store import ConversationStore
+from helxai.orchestrator.master_orchestrator import HelxMasterOrchestrator
+from helxai.server.server import HelxHTTPRequestHandler
 
 
 class _StubUsageTracker:

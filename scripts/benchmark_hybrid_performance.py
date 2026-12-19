@@ -9,9 +9,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from app.brain.agent_governor import AgentGovernor
-from memory.memory_manager import MemoryManager
-from app.perf import HAS_COMPILED_ACCELERATOR, score_governor_candidate_fast, score_memory_entry_fast
+from helxai.brain.agent_governor import AgentGovernor
+from helxai.memory.memory_manager import MemoryManager
+from helxai.perf import (
+    HAS_COMPILED_ACCELERATOR,
+    score_governor_candidate_fast,
+    score_memory_entry_fast,
+)
 
 
 def baseline_memory_score(query_keywords, entry_keywords, emotion, entry_emotion, age_hours, importance, is_summary):

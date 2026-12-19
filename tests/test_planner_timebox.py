@@ -1,6 +1,6 @@
-from app.brain.agent_manager import AgentManager
-from app.brain.planner_agent import PlannerAgent
-from app.brain.task_analyzer_agent import TaskAnalyzerAgent
+from helxai.brain.agent_manager import AgentManager
+from helxai.brain.planner_agent import PlannerAgent
+from helxai.brain.task_analyzer_agent import TaskAnalyzerAgent
 
 
 def _active_goal_result(goal_text="career development"):
