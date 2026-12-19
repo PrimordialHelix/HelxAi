@@ -1,6 +1,7 @@
 import re
 import statistics
-from typing import Dict, Any, List
+from typing import Any, Dict
+
 
 class StrictJudge:
     def __init__(self):
@@ -41,8 +42,6 @@ class StrictJudge:
         q_type = self.classify_question(question)
         expected = question['expected'].lower().strip()
         resp_lower = response.lower().strip()
-        resp_len = len(response)
-        
         # Score 1-5 for 6 criteria
         correctness = self._correctness_score(question, response, expected)
         relevance = self._relevance_score(question, response)
@@ -95,7 +94,8 @@ class StrictJudge:
     def _clarity_score(self, response: str) -> float:
         sentences = len(re.split(r'[.!?]+', response))
         words = len(response.split())
-        if words == 0: return 1.0
+        if words == 0:
+            return 1.0
         sent_ratio = sentences / max(words / 15, 1)  # Aim ~15 words/sent
         return round(min(sent_ratio * 5, 5), 1)
 
@@ -110,9 +110,12 @@ class StrictJudge:
         return 5.0
 
     def _time_score(self, time_taken: float) -> float:
-        if time_taken < 3: return 5
-        if time_taken < 5: return 4
-        if time_taken < 10: return 2
+        if time_taken < 3:
+            return 5
+        if time_taken < 5:
+            return 4
+        if time_taken < 10:
+            return 2
         return 1
 
     def _factual_match_score(self, expected: str, response: str) -> float:
@@ -130,9 +133,11 @@ class StrictJudge:
 
     def _exact_num_match(self, expected: str, response: str) -> float:
         num_match = re.search(r'[-+]?\d*\.?\d+', expected)
-        if not num_match: return 1.0
+        if not num_match:
+            return 1.0
         resp_num = re.search(r'[-+]?\d*\.?\d+', response)
-        if not resp_num: return 0.0
+        if not resp_num:
+            return 0.0
         return 1.0 if abs(float(num_match.group()) - float(resp_num.group())) < 0.01 else 0.0
 
 if __name__ == "__main__":

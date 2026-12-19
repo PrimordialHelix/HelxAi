@@ -3,15 +3,15 @@ from typing import Dict, Iterable, List, Optional
 from .adaptive_agent_weights import AdaptiveAgentWeights
 from .agent_governor import AgentGovernor
 from .emotion_agent import EmotionAgent
+from .goal_engine import GoalEngine
 from .knowledge_agent import KnowledgeAgent
 from .memory_agent import MemoryAgent
+from .meta_cognition_engine import MetaCognitionEngine
 from .planner_agent import (
     PlannerAgent,
     explicitly_references_goal,
     is_time_boxed_request,
 )
-from .meta_cognition_engine import MetaCognitionEngine
-from .goal_engine import GoalEngine
 from .response_aggregator import ResponseAggregator
 from .task_analyzer_agent import TaskAnalyzerAgent
 

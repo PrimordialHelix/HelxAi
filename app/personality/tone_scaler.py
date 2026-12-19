@@ -1,5 +1,6 @@
 import random
 
+
 class ToneScaler:
     def scale(self, emotion, intensity, responses_dict):
         options = responses_dict.get(emotion) or responses_dict.get("neutral") or ["I'm listening."]

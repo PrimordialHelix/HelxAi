@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Secure automation agent for HELX - strict whitelist only."""
 
-import subprocess
 import platform
 import re
+import subprocess
 from typing import Dict, Optional
+
 
 class AutomationAgent:
     """Secure agent for launching approved applications only."""

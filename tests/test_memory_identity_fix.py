@@ -3,8 +3,10 @@
 Test script to validate memory retrieval and identity fixes.
 """
 
+from typing import Any, Dict
+
 import requests
-from typing import Dict, Any
+
 
 class MemoryIdentityTester:
     def __init__(self, base_url: str = "http://localhost:8080"):

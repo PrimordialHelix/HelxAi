@@ -14,6 +14,5 @@ if str(APP_DIR) not in sys.path:
 
 from helx_server import main
 
-
 if __name__ == "__main__":
     main()

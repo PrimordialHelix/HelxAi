@@ -15,9 +15,10 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 from ai_providers import cloudflare_client, groq_client, offline_model, openrouter_client
+from usage_tracker import UsageTracker
+
 from app.config import DATA_DIR
 from memory.conversation_logger import ConversationLogger
-from usage_tracker import UsageTracker
 
 logger = logging.getLogger(__name__)
 

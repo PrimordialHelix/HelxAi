@@ -1,7 +1,6 @@
 import re
 from typing import Dict, Optional
 
-
 _DURATION_PATTERN = re.compile(
     r"\b(?:(?:next|for)\s+)?(?P<amount>\d+|one|two|three|four|five|six|seven|eight|nine|ten)"
     r"[\s-]*(?P<unit>minutes?|mins?|hours?|hrs?)\b"

@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+
 class ContextManager:
     def __init__(self, memory_path):
         self.memory_path = Path(memory_path)

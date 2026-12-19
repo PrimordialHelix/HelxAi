@@ -23,11 +23,12 @@ if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
 from brain import BrainRouter
-from memory.conversation_store import ConversationStore
 from orchestrator import HelxMasterOrchestrator
 from server_helpers import ServerHelpersMixin
 from server_routes import ServerRoutesMixin
 from usage_tracker import UsageTracker
+
+from memory.conversation_store import ConversationStore
 
 
 class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRequestHandler):

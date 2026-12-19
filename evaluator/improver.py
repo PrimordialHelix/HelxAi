@@ -1,8 +1,8 @@
-from typing import List, Dict
 import json
 import os
 import time
-import statistics
+from typing import Dict, List
+
 
 class SystemImprover:
     def __init__(self, helx_base_dir: str = "../app"):
@@ -14,7 +14,7 @@ class SystemImprover:
         try:
             with open(self.log_file, 'r') as f:
                 return json.load(f)
-        except:
+        except (OSError, json.JSONDecodeError):
             return []
 
     def save_improvs(self):
@@ -23,7 +23,6 @@ class SystemImprover:
             json.dump(self.improvements, f, indent=2)
 
     def analyze_failures(self, failed_evals: List[Dict]) -> str:
-        issues_by_score = {}
         low_stability = any(ev.get('scores', {}).get('stability', 5) < 3 for ev in failed_evals)
         low_time = any(ev.get('scores', {}).get('time', 5) < 3 for ev in failed_evals)
         

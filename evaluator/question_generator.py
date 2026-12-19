@@ -1,7 +1,8 @@
-import random
 import json
+import random
 from datetime import datetime
-from typing import List, Dict, Tuple
+from typing import Dict, List, Tuple
+
 
 class QuestionGenerator:
     def __init__(self):

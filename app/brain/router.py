@@ -14,13 +14,6 @@ if str(base_dir) not in sys.path:
 
 load_dotenv(base_dir.parent / ".env")
 
-from app.config import DATA_DIR, PROJECT_DIR
-from memory.conversation_search import ConversationSearch
-from memory.identity_memory import IdentityMemory
-from memory.long_term_memory import LongTermMemoryStore
-from memory.memory_manager import MemoryManager
-from memory.restriction_store import RestrictionStore
-from memory.user_profile import UserProfileStore
 from personality.engine import HelxHubbyEngine
 from personality.feedback_handler import FeedbackHandler
 from personality.knowledge_engine import KnowledgeEngine
@@ -28,6 +21,14 @@ from personality.normal_mode import NormalMode
 from personality.personality_config import PersonalityConfig
 from personality.personality_engine import PersonalityEngine
 from personality.planner_mode import PlannerMode
+
+from app.config import DATA_DIR, PROJECT_DIR
+from memory.conversation_search import ConversationSearch
+from memory.identity_memory import IdentityMemory
+from memory.long_term_memory import LongTermMemoryStore
+from memory.memory_manager import MemoryManager
+from memory.restriction_store import RestrictionStore
+from memory.user_profile import UserProfileStore
 from tools.project_debugger import ProjectDebugger
 
 from .agent_manager import AgentManager

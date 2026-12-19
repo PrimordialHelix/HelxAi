@@ -1,17 +1,18 @@
-import requests
 import json
-import time
-import subprocess
 import os
-from typing import List, Dict
-import sys
 import statistics
+import subprocess
+import sys
+import time
+
+import requests
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from evaluator.question_generator import QuestionGenerator
-from evaluator.judge import StrictJudge
 from evaluator.improver import SystemImprover
+from evaluator.judge import StrictJudge
+from evaluator.question_generator import QuestionGenerator
+
 
 class EvaluationLoop:
     def __init__(self, helx_url: str = "http://localhost:8080/api/chat", max_iter: int = 50):
@@ -30,7 +31,7 @@ class EvaluationLoop:
         try:
             requests.get(self.helx_url.replace('/api/chat', '/api/status'), timeout=5)
             print("[OK] Helx server already running")
-        except:
+        except requests.RequestException:
             print("[INFO] Starting Helx server...")
             cmd = "python app/helx_server.py"
             self.server_process = subprocess.Popen(cmd, shell=True, cwd='..', stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -132,7 +133,7 @@ class EvaluationLoop:
             all_avgs = [e['avg_score'] for e in self.iter_log]
             print(f"Avg over all iters: {statistics.mean(all_avgs):.2f}")
             print(f"Success rate overall: {sum(1 for e in self.iter_log if e['avg_score'] >= 4.0) / len(self.iter_log) * 100:.1f}%")
-        print(f"Log saved to data/helx_test_log.json")
+        print("Log saved to data/helx_test_log.json")
 
     def _save_unified_log(self):
         os.makedirs("data", exist_ok=True)

@@ -3,7 +3,12 @@ from datetime import datetime
 
 from app.ai.reasoning_validator import ReasoningValidator
 from app.ai.self_critic import SelfCritic
-from app.database.abstract_db import ConversationRecord, MessageRecord, MessageRole, UserProfileRecord
+from app.database.abstract_db import (
+    ConversationRecord,
+    MessageRecord,
+    MessageRole,
+    UserProfileRecord,
+)
 from app.database.json_adapter import JSONDatabaseAdapter
 from app.database.sqlite_adapter import SQLiteDatabaseAdapter
 from app.tools.safe_calculator import calculate_expression
