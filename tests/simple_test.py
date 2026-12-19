@@ -7,7 +7,7 @@ from http.server import ThreadingHTTPServer
 import requests
 
 from helxai.memory.conversation_store import ConversationStore
-from helxai.server.server import HelxHTTPRequestHandler
+from helxai.server.app import HelxHTTPRequestHandler
 
 
 class _StubBrain:

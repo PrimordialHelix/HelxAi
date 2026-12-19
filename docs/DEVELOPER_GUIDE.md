@@ -36,7 +36,7 @@ The server serves the UI at `http://localhost:8080`. `launch.bat` and
 
 ## Request flow
 
-1. `helxai/cli.py` parses CLI options and launches `helxai/server/server.py`.
+1. `helxai/cli.py` parses CLI options and launches `helxai/server/app.py`.
 2. `helxai/server/routes.py` serves `ui/` and dispatches chat, streaming,
    conversation, status, voice, and tool requests, backed by helpers in
    `helxai/server/helpers.py`.
@@ -54,7 +54,7 @@ the configured Serper and Brave APIs before its HTML fallback.
 ## Code layout
 
 - `helxai/cli.py`: CLI entrypoint (`helxai` / `python -m helxai.cli`).
-- `helxai/server/`: `server.py` (HTTP server lifecycle and chat orchestration),
+- `helxai/server/`: `app.py` (HTTP server lifecycle and chat orchestration),
   `routes.py` (HTTP handlers), and `helpers.py` (JSON, SSE, CORS, validation).
 - `helxai/orchestrator/`: request routing and local actions.
 - `helxai/brain/`: `router.py`, `command_handlers.py`, `context_builder.py`,
@@ -68,7 +68,7 @@ the configured Serper and Brave APIs before its HTML fallback.
 - `helxai/speech/`: text-to-speech and speech-to-text modules.
 - `helxai/evaluator/`: live prompt generation, judging, and scoring utilities.
 - `helxai/perf/`: scoring accelerator and optional C extension.
-- `ui/`: browser interface assets (`index.html`, `styles.css`).
+- `ui/`: browser interface assets (`index.html`, `styles.css`, `app.js`).
 - `tests/`: automated offline pytest suites.
 - `scripts/`: manual smoke scripts (`scripts/setup_check.py`,
   `scripts/test_runtime_api_smoke.py`, `scripts/test_complex_questions.py`),

@@ -11,7 +11,7 @@ from helxai.brain.planner_agent import PlannerAgent
 from helxai.memory.conversation_store import ConversationStore
 from helxai.memory.identity_memory import IdentityMemory
 from helxai.orchestrator.master_orchestrator import HelxMasterOrchestrator
-from helxai.server.server import HelxHTTPRequestHandler
+from helxai.server.app import HelxHTTPRequestHandler
 
 
 class _MockRouter:

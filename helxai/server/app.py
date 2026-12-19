@@ -21,6 +21,7 @@ from helxai.usage_tracker import UsageTracker
 UI_DIR = PROJECT_DIR / "ui"
 UI_FILE = UI_DIR / "index.html"
 UI_STYLES_FILE = UI_DIR / "styles.css"
+UI_SCRIPT_FILE = UI_DIR / "app.js"
 
 
 class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRequestHandler):
@@ -28,6 +29,7 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
 
     UI_FILE = UI_FILE
     UI_STYLES_FILE = UI_STYLES_FILE
+    UI_SCRIPT_FILE = UI_SCRIPT_FILE
 
     brain_instances = {}
     conversation_store_instance = None

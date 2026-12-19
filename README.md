@@ -57,7 +57,7 @@ python -m pip install -r requirements-optional.txt
 ## Main areas
 
 - `helxai/cli.py`: CLI and local server entrypoint (`helxai` / `python -m helxai.cli`).
-- `helxai/server/`: HTTP server lifecycle (`server.py`), route handlers (`routes.py`),
+- `helxai/server/`: HTTP server lifecycle (`app.py`), route handlers (`routes.py`),
   and JSON/SSE/CORS helpers (`helpers.py`).
 - `helxai/orchestrator/`: request routing and local actions.
 - `helxai/brain/`: `router.py`, `command_handlers.py`, `context_builder.py`,
@@ -71,7 +71,7 @@ python -m pip install -r requirements-optional.txt
 - `helxai/speech/`: text-to-speech and speech-to-text wrappers.
 - `helxai/evaluator/`: live model evaluation and scoring scripts.
 - `helxai/perf/`: scoring accelerator and optional C extension.
-- `ui/`: web interface assets (`index.html`, `styles.css`).
+- `ui/`: web interface assets (`index.html`, `styles.css`, `app.js`).
 - `tests/`: automated offline pytest suites.
 - `scripts/`: manual smoke checks, setup verification, export, and benchmarks.
 
@@ -79,7 +79,7 @@ python -m pip install -r requirements-optional.txt
 
 The server exposes status, chat, streaming chat, conversation management,
 voice, web-search, and whitelisted local-action endpoints. Routes are
-dispatched in `helxai/server/routes.py` and served by `helxai/server/server.py`.
+dispatched in `helxai/server/routes.py` and served by `helxai/server/app.py`.
 
 ## Checks
 

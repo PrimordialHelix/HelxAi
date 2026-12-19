@@ -6,7 +6,7 @@ import sys
 import threading
 import time
 
-from helxai.server.server import open_browser, run_server
+from helxai.server.app import open_browser, run_server
 
 
 def build_parser() -> argparse.ArgumentParser:

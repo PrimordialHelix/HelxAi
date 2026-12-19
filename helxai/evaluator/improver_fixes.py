@@ -18,12 +18,12 @@ def fix_provider_health():
 
 def fix_helx_timeouts():
     import re
-    path = "helxai/server/server.py"
+    path = "helxai/server/app.py"
     with open(path, 'r') as f:
         content = f.read()
     # Increase all timeouts to 60s
     content = re.sub(r'timeout=\s*(\d+)', 'timeout=60', content)
     with open(path, 'w') as f:
         f.write(content)
-    print("FIXED helxai/server/server.py timeouts to 60s")
+    print("FIXED helxai/server/app.py timeouts to 60s")
 

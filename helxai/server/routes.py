@@ -38,6 +38,15 @@ class ServerRoutesMixin:
                 self.wfile.write(file.read())
             return
 
+        if parsed_path.path == "/app.js":
+            self.send_response(200)
+            self.send_header("Content-type", "application/javascript")
+            self._apply_cors_headers()
+            self.end_headers()
+            with open(self.UI_SCRIPT_FILE, "rb") as file:
+                self.wfile.write(file.read())
+            return
+
         if parsed_path.path == "/favicon.ico":
             self.send_response(204)
             self.end_headers()
