@@ -2,9 +2,11 @@
 Configuration module for Helx AI Assistant.
 """
 
+import json
 import os
 import sys
 from pathlib import Path
+from typing import Dict
 
 from dotenv import load_dotenv
 
@@ -139,3 +141,131 @@ LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
 APP_NAME = "Helx AI Assistant"
 VERSION = "0.2.0"
+
+DEFAULT_USER_SETTINGS: Dict[str, object] = {
+    "temperature": 0.1,
+    "top_k": 50,
+    "repeat_penalty": 1.1,
+    "context_limit": 8192,
+    "thinking_enabled": True,
+    "preferred_backend": "auto",
+    "local_llm_base_url": "",
+    "ollama_base_url": OLLAMA_URL,
+    "search_provider": "auto",
+    "accent_theme": "studio-dark",
+    "compact_mode": False,
+    "voice_enabled": True,
+    "default_private": False,
+}
+
+_API_KEY_ENV_MAP: Dict[str, tuple[str, ...]] = {
+    "groq": ("GROQ_API_KEY",),
+    "openrouter": ("OPENROUTER_API_KEY",),
+    "cloudflare": ("CLOUDFLARE_API_TOKEN",),
+    "serper": ("SERPER_API_KEY",),
+    "brave": ("BRAVE_API_KEY", "BRAVE_SEARCH_API_KEY"),
+}
+
+
+def get_settings_path() -> Path:
+    """Return the active user settings.json path inside the writable data directory."""
+    return get_writable_data_dir() / "settings.json"
+
+
+def get_masked_api_keys() -> Dict[str, Dict[str, bool]]:
+    """Return configured flags for provider keys without ever exposing raw secrets."""
+    masked: Dict[str, Dict[str, bool]] = {}
+    for provider, env_names in _API_KEY_ENV_MAP.items():
+        configured = any(bool(os.getenv(name, "").strip()) for name in env_names)
+        masked[provider] = {"configured": configured}
+    return masked
+
+
+def _coerce_setting_value(key: str, value: object) -> object:
+    if key == "temperature":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("temperature must be a number")
+        return round(max(0.0, min(2.0, float(value))), 3)
+    if key == "top_k":
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("top_k must be an integer")
+        return max(1, min(500, int(value)))
+    if key == "repeat_penalty":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("repeat_penalty must be a number")
+        return round(max(0.5, min(2.5, float(value))), 3)
+    if key == "context_limit":
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("context_limit must be an integer")
+        return max(512, min(262144, int(value)))
+    if key in {"thinking_enabled", "compact_mode", "voice_enabled", "default_private"}:
+        if not isinstance(value, bool):
+            raise ValueError(f"{key} must be a boolean")
+        return value
+    if key in {
+        "preferred_backend",
+        "local_llm_base_url",
+        "ollama_base_url",
+        "search_provider",
+        "accent_theme",
+    }:
+        if not isinstance(value, str):
+            raise ValueError(f"{key} must be a string")
+        return value.strip()
+    raise ValueError(f"Unsupported setting: {key}")
+
+
+def _write_settings_atomic(path: Path, payload: Dict[str, object]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(path.name + ".tmp")
+    tmp_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    os.replace(tmp_path, path)
+
+
+def load_user_settings() -> Dict[str, object]:
+    """Load non-secret user settings, creating defaults cleanly if settings.json is absent."""
+    path = get_settings_path()
+    saved: Dict[str, object] = {}
+    if path.is_file():
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                saved = raw
+        except (OSError, json.JSONDecodeError):
+            saved = {}
+    else:
+        try:
+            _write_settings_atomic(path, dict(DEFAULT_USER_SETTINGS))
+        except OSError:
+            pass
+
+    merged = dict(DEFAULT_USER_SETTINGS)
+    for key in DEFAULT_USER_SETTINGS:
+        if key in saved:
+            try:
+                merged[key] = _coerce_setting_value(key, saved[key])
+            except ValueError:
+                pass
+
+    return {
+        "settings": merged,
+        "api_keys": get_masked_api_keys(),
+        "settings_path": str(path),
+    }
+
+
+def save_user_settings(updates: Dict[str, object]) -> Dict[str, object]:
+    """Validate and persist allowed non-secret user settings to settings.json."""
+    if not isinstance(updates, dict):
+        raise ValueError("Settings payload must be a JSON object")
+
+    current = load_user_settings()["settings"]
+    updated = dict(current)
+
+    for key, value in updates.items():
+        if key not in DEFAULT_USER_SETTINGS:
+            continue
+        updated[key] = _coerce_setting_value(key, value)
+
+    _write_settings_atomic(get_settings_path(), updated)
+    return load_user_settings()

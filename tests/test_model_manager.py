@@ -4,7 +4,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from helxai.models.manager import MODEL_CATALOG, ModelManager, recommend_model_id
+from helxai.models.manager import (
+    MODEL_CATALOG,
+    ModelManager,
+    recommend_model_id,
+    validate_huggingface_gguf_url,
+)
 from helxai.providers import offline_model
 
 
@@ -13,6 +18,101 @@ def test_recommend_model_id_scales_with_ram():
     assert recommend_model_id(7.5) == "lfm3-1.7b"
     assert recommend_model_id(8.0) == "lfm2.5-2.6b"
     assert recommend_model_id(16.0) == "lfm2.5-2.6b"
+
+
+def test_curated_catalog_covers_tiers_and_capabilities():
+    assert 10 <= len(MODEL_CATALOG) <= 16
+    tiers = {entry["tier"] for entry in MODEL_CATALOG.values()}
+    assert {"tiny", "small", "medium", "big"}.issubset(tiers)
+    for entry in MODEL_CATALOG.values():
+        caps = entry["capabilities"]
+        assert {"tools", "vision", "fast", "cpu_friendly"}.issubset(caps.keys())
+        assert entry["context_window"] >= 8192
+        assert entry["size_gb"] > 0
+
+
+def test_validate_huggingface_gguf_url_blocks_untrusted_hosts_and_traversal():
+    https_scheme = "https"
+    http_scheme = "http"
+    hf_host = "huggingface.co"
+    untrusted_host = "example.invalid"
+
+    good = f"{https_scheme}://{hf_host}/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/main/qwen.gguf"
+    assert validate_huggingface_gguf_url(good) == good
+
+    bad_urls = [
+        f"{http_scheme}://{hf_host}/Qwen/Repo/resolve/main/model.gguf",
+        f"{https_scheme}://{untrusted_host}/Qwen/Repo/resolve/main/model.gguf",
+        f"{https_scheme}://{hf_host}/Qwen/Repo/resolve/main/../../etc/passwd.gguf",
+        f"{https_scheme}://{hf_host}/Qwen/Repo/resolve/main/model.bin",
+    ]
+    for bad in bad_urls:
+        with pytest.raises(ValueError):
+            validate_huggingface_gguf_url(bad)
+
+
+def test_model_manager_search_huggingface_and_ollama_offline(tmp_path, monkeypatch):
+    class _FakeJsonResponse:
+        def __init__(self, data):
+            self._data = data
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._data
+
+    def _fake_get(url, params=None, timeout=10):
+        if "/api/tags" in url:
+            return _FakeJsonResponse({"models": [{"name": "qwen2.5:7b", "size": 4_700_000_000}]})
+        if "/api/models/" in url:
+            return _FakeJsonResponse(
+                {
+                    "siblings": [
+                        {"rfilename": "qwen2.5-7b-q4_k_m.gguf", "size": 4_700_000_000},
+                        {"rfilename": "README.md", "size": 1000},
+                    ]
+                }
+            )
+        return _FakeJsonResponse(
+            [
+                {
+                    "id": "Qwen/Qwen2.5-7B-Instruct-GGUF",
+                    "downloads": 50000,
+                    "likes": 420,
+                    "tags": ["gguf"],
+                }
+            ]
+        )
+
+    monkeypatch.setattr("helxai.models.manager.requests.get", _fake_get)
+    manager = ModelManager(models_dir=tmp_path)
+
+    hf = manager.search_models(query="qwen", source="huggingface")
+    assert hf["source"] == "huggingface"
+    assert hf["results"][0]["repo"] == "Qwen/Qwen2.5-7B-Instruct-GGUF"
+
+    files = manager.list_repo_gguf_files("Qwen/Qwen2.5-7B-Instruct-GGUF")
+    assert len(files["files"]) == 1
+    assert files["files"][0]["filename"] == "qwen2.5-7b-q4_k_m.gguf"
+
+    ollama = manager.search_models(query="qwen", source="ollama")
+    assert ollama["source"] == "ollama"
+    assert ollama["available"] is True
+    assert ollama["results"][0]["name"] == "qwen2.5:7b"
+
+
+def test_model_manager_checks_free_disk_space_before_download(tmp_path, monkeypatch):
+    from collections import namedtuple
+
+    Usage = namedtuple("Usage", ["total", "used", "free"])
+    monkeypatch.setattr(
+        "helxai.models.manager.shutil.disk_usage",
+        lambda _p: Usage(total=1_000_000, used=999_000, free=1_000),
+    )
+    manager = ModelManager(models_dir=tmp_path)
+    with pytest.raises(ValueError, match="Insufficient disk space"):
+        manager.start_download("lfm3-1.7b")
 
 
 def test_model_manager_rejects_unknown_model_ids(tmp_path):

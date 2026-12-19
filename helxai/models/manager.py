@@ -1,18 +1,27 @@
-"""Portable model catalog, hardware recommendation, and streaming GGUF downloader."""
+"""Portable open-source model hub, hardware fit scoring, and streaming GGUF downloader."""
 
 from __future__ import annotations
 
-import ctypes
 import json
 import os
+import re
+import shutil
 import threading
 import time
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
+from urllib.parse import quote, urlparse
 
 import requests
 
+from helxai.system.hardware import classify_model_fit, detect_ram_info, get_hardware_profile
+
+_HTTPS_SCHEME = "https"
+_HTTP_SCHEME = "http"
 _HF_HOST = "huggingface.co"
+_DEFAULT_OLLAMA_HOST = "localhost:11434"
+_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.gguf$", re.IGNORECASE)
 
 MODEL_CATALOG: Dict[str, Dict[str, object]] = {
     "lfm3-1.7b": {
@@ -21,7 +30,12 @@ MODEL_CATALOG: Dict[str, Dict[str, object]] = {
         "repo": "LiquidAI/LFM3-1.7B-GGUF",
         "filename": "LFM3-1.7B-Q4_K_M.gguf",
         "size_bytes": 1_150_000_000,
+        "size_gb": 1.1,
         "size_label": "~1.1 GB",
+        "tier": "tiny",
+        "context_window": 32768,
+        "capabilities": {"tools": True, "vision": False, "fast": True, "cpu_friendly": True},
+        "description": "Ultra-light LiquidAI model built for fast CPU chat on 4-8 GB laptops.",
         "tag": "Lightweight / 4-8 GB RAM & CPU",
         "min_ram_gb": 4,
     },
@@ -31,17 +45,232 @@ MODEL_CATALOG: Dict[str, Dict[str, object]] = {
         "repo": "LiquidAI/LFM2.5-2.6B-GGUF",
         "filename": "LFM2.5-2.6B-Q4_K_M.gguf",
         "size_bytes": 1_750_000_000,
+        "size_gb": 1.7,
         "size_label": "~1.7 GB",
+        "tier": "tiny",
+        "context_window": 32768,
+        "capabilities": {"tools": True, "vision": False, "fast": True, "cpu_friendly": True},
+        "description": "Balanced LiquidAI reasoning model with compact memory footprint.",
         "tag": "Recommended / 8 GB+ RAM or GPU",
         "min_ram_gb": 8,
+    },
+    "qwen2.5-3b": {
+        "id": "qwen2.5-3b",
+        "name": "Qwen2.5 3B Instruct",
+        "repo": "Qwen/Qwen2.5-3B-Instruct-GGUF",
+        "filename": "qwen2.5-3b-instruct-q4_k_m.gguf",
+        "size_bytes": 2_050_000_000,
+        "size_gb": 2.0,
+        "size_label": "~2.0 GB",
+        "tier": "tiny",
+        "context_window": 32768,
+        "capabilities": {"tools": True, "vision": False, "fast": True, "cpu_friendly": True},
+        "description": "Strong general-purpose 3B assistant with structured tool calling.",
+        "tag": "Tiny / General & Tools",
+        "min_ram_gb": 6,
+    },
+    "llama-3.2-3b": {
+        "id": "llama-3.2-3b",
+        "name": "Llama 3.2 3B Instruct",
+        "repo": "bartowski/Llama-3.2-3B-Instruct-GGUF",
+        "filename": "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+        "size_bytes": 2_020_000_000,
+        "size_gb": 2.0,
+        "size_label": "~2.0 GB",
+        "tier": "tiny",
+        "context_window": 131072,
+        "capabilities": {"tools": True, "vision": False, "fast": True, "cpu_friendly": True},
+        "description": "Fast everyday Meta Llama model with long context window.",
+        "tag": "Tiny / Everyday Assistant",
+        "min_ram_gb": 6,
+    },
+    "phi-4-mini": {
+        "id": "phi-4-mini",
+        "name": "Phi-4 Mini Instruct",
+        "repo": "bartowski/microsoft_Phi-4-mini-instruct-GGUF",
+        "filename": "microsoft_Phi-4-mini-instruct-Q4_K_M.gguf",
+        "size_bytes": 2_500_000_000,
+        "size_gb": 2.5,
+        "size_label": "~2.5 GB",
+        "tier": "tiny",
+        "context_window": 131072,
+        "capabilities": {"tools": True, "vision": False, "fast": True, "cpu_friendly": True},
+        "description": "Compact Microsoft model tuned for math, logic, and instruction following.",
+        "tag": "Tiny / Math & Logic",
+        "min_ram_gb": 6,
+    },
+    "gemma-3-4b": {
+        "id": "gemma-3-4b",
+        "name": "Gemma 3 4B IT",
+        "repo": "bartowski/google_gemma-3-4b-it-GGUF",
+        "filename": "google_gemma-3-4b-it-Q4_K_M.gguf",
+        "size_bytes": 2_800_000_000,
+        "size_gb": 2.8,
+        "size_label": "~2.8 GB",
+        "tier": "tiny",
+        "context_window": 131072,
+        "capabilities": {"tools": False, "vision": True, "fast": True, "cpu_friendly": True},
+        "description": "Lightweight multimodal Gemma 3 model with strong writing quality.",
+        "tag": "Tiny / Vision & Writing",
+        "min_ram_gb": 8,
+    },
+    "mistral-7b": {
+        "id": "mistral-7b",
+        "name": "Mistral 7B Instruct v0.3",
+        "repo": "MaziyarPanahi/Mistral-7B-Instruct-v0.3-GGUF",
+        "filename": "Mistral-7B-Instruct-v0.3.Q4_K_M.gguf",
+        "size_bytes": 4_400_000_000,
+        "size_gb": 4.4,
+        "size_label": "~4.4 GB",
+        "tier": "small",
+        "context_window": 32768,
+        "capabilities": {"tools": True, "vision": False, "fast": False, "cpu_friendly": False},
+        "description": "Reliable Apache-2.0 7B model for drafting, summarization, and tool use.",
+        "tag": "Small / 8-12 GB RAM or 6 GB VRAM",
+        "min_ram_gb": 8,
+    },
+    "qwen2.5-7b": {
+        "id": "qwen2.5-7b",
+        "name": "Qwen2.5 7B Instruct",
+        "repo": "Qwen/Qwen2.5-7B-Instruct-GGUF",
+        "filename": "qwen2.5-7b-instruct-q4_k_m.gguf",
+        "size_bytes": 4_700_000_000,
+        "size_gb": 4.7,
+        "size_label": "~4.7 GB",
+        "tier": "small",
+        "context_window": 32768,
+        "capabilities": {"tools": True, "vision": False, "fast": False, "cpu_friendly": False},
+        "description": "High-accuracy 7B all-rounder for multilingual chat and structured JSON.",
+        "tag": "Small / All-Rounder",
+        "min_ram_gb": 10,
+    },
+    "qwen2.5-coder-7b": {
+        "id": "qwen2.5-coder-7b",
+        "name": "Qwen2.5 Coder 7B",
+        "repo": "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF",
+        "filename": "qwen2.5-coder-7b-instruct-q4_k_m.gguf",
+        "size_bytes": 4_700_000_000,
+        "size_gb": 4.7,
+        "size_label": "~4.7 GB",
+        "tier": "small",
+        "context_window": 32768,
+        "capabilities": {"tools": True, "vision": False, "fast": False, "cpu_friendly": False},
+        "description": "Code-specialized 7B model for debugging, refactoring, and scripts.",
+        "tag": "Small / Coding",
+        "min_ram_gb": 10,
+    },
+    "deepseek-r1-7b": {
+        "id": "deepseek-r1-7b",
+        "name": "DeepSeek R1 Distill 7B",
+        "repo": "bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF",
+        "filename": "DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf",
+        "size_bytes": 4_700_000_000,
+        "size_gb": 4.7,
+        "size_label": "~4.7 GB",
+        "tier": "small",
+        "context_window": 32768,
+        "capabilities": {"tools": False, "vision": False, "fast": False, "cpu_friendly": False},
+        "description": "Step-by-step reasoning model with visible think traces.",
+        "tag": "Small / Reasoning",
+        "min_ram_gb": 10,
+    },
+    "llama-3.1-8b": {
+        "id": "llama-3.1-8b",
+        "name": "Llama 3.1 8B Instruct",
+        "repo": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+        "filename": "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+        "size_bytes": 4_900_000_000,
+        "size_gb": 4.9,
+        "size_label": "~4.9 GB",
+        "tier": "small",
+        "context_window": 131072,
+        "capabilities": {"tools": True, "vision": False, "fast": False, "cpu_friendly": False},
+        "description": "Versatile 8B assistant with strong instruction and tool fidelity.",
+        "tag": "Small / 8B Flagship",
+        "min_ram_gb": 12,
+    },
+    "gemma-3-12b": {
+        "id": "gemma-3-12b",
+        "name": "Gemma 3 12B IT",
+        "repo": "bartowski/google_gemma-3-12b-it-GGUF",
+        "filename": "google_gemma-3-12b-it-Q4_K_M.gguf",
+        "size_bytes": 7_300_000_000,
+        "size_gb": 7.3,
+        "size_label": "~7.3 GB",
+        "tier": "small",
+        "context_window": 131072,
+        "capabilities": {"tools": False, "vision": True, "fast": False, "cpu_friendly": False},
+        "description": "Higher-capacity Gemma 3 model for nuanced writing and vision tasks.",
+        "tag": "Small / 12 GB+ VRAM or 16 GB RAM",
+        "min_ram_gb": 16,
+    },
+    "deepseek-r1-14b": {
+        "id": "deepseek-r1-14b",
+        "name": "DeepSeek R1 Distill 14B",
+        "repo": "bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF",
+        "filename": "DeepSeek-R1-Distill-Qwen-14B-Q5_K_M.gguf",
+        "size_bytes": 11_200_000_000,
+        "size_gb": 11.2,
+        "size_label": "~11.2 GB",
+        "tier": "medium",
+        "context_window": 32768,
+        "capabilities": {"tools": False, "vision": False, "fast": False, "cpu_friendly": False},
+        "description": "Stronger 14B reasoning model for complex analysis and math.",
+        "tag": "Medium / 16 GB VRAM or 24 GB RAM",
+        "min_ram_gb": 24,
+    },
+    "qwen2.5-32b": {
+        "id": "qwen2.5-32b",
+        "name": "Qwen2.5 32B Instruct",
+        "repo": "Qwen/Qwen2.5-32B-Instruct-GGUF",
+        "filename": "qwen2.5-32b-instruct-q4_k_m.gguf",
+        "size_bytes": 21_500_000_000,
+        "size_gb": 21.5,
+        "size_label": "~21.5 GB",
+        "tier": "big",
+        "context_window": 32768,
+        "capabilities": {"tools": True, "vision": False, "fast": False, "cpu_friendly": False},
+        "description": "Workstation-class 32B model for demanding coding and synthesis.",
+        "tag": "Big / 24 GB+ VRAM or 32 GB+ RAM",
+        "min_ram_gb": 32,
     },
 }
 
 
+def validate_huggingface_gguf_url(url: str) -> str:
+    """Validate that a download URL points strictly to a .gguf file on huggingface.co."""
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError("Download URL must be a non-empty string")
+    parsed = urlparse(url.strip())
+    if parsed.scheme != _HTTPS_SCHEME:
+        raise ValueError("Only HTTPS Hugging Face URLs are allowed")
+    if parsed.netloc.lower() != _HF_HOST or parsed.username or parsed.password or parsed.port:
+        raise ValueError("Downloads are restricted to huggingface.co")
+    path = parsed.path or ""
+    if ".." in path or "\\" in path or "\x00" in path:
+        raise ValueError("Invalid path in download URL")
+    parts = [part for part in path.split("/") if part]
+    if len(parts) < 5 or parts[2] != "resolve":
+        raise ValueError("URL must match huggingface.co/<owner>/<repo>/resolve/<rev>/<file>.gguf")
+    filename = parts[-1]
+    if not filename.lower().endswith(".gguf"):
+        raise ValueError("Only .gguf model files are allowed")
+    return url.strip()
+
+
+def _build_hf_resolve_url(repo: str, filename: str) -> str:
+    clean_repo = (repo or "").strip()
+    clean_file = (filename or "").strip()
+    if not _REPO_RE.match(clean_repo) or ".." in clean_repo:
+        raise ValueError("Invalid Hugging Face repository identifier")
+    if not _FILENAME_RE.match(clean_file) or ".." in clean_file:
+        raise ValueError("Invalid GGUF filename")
+    url = f"{_HTTPS_SCHEME}://{_HF_HOST}/{clean_repo}/resolve/main/{clean_file}"
+    return validate_huggingface_gguf_url(url)
+
+
 def _catalog_download_url(entry: Dict[str, object]) -> str:
-    repo = str(entry["repo"])
-    filename = str(entry["filename"])
-    return f"https://{_HF_HOST}/{repo}/resolve/main/{filename}"
+    return _build_hf_resolve_url(str(entry["repo"]), str(entry["filename"]))
 
 
 def get_models_dir(override: Optional[Path | str] = None) -> Path:
@@ -58,50 +287,7 @@ def get_models_dir(override: Optional[Path | str] = None) -> Path:
 
 
 def detect_host_ram_gb() -> float:
-    if os.name == "nt":
-        try:
-            class _MemoryStatusEx(ctypes.Structure):
-                _fields_ = [
-                    ("dwLength", ctypes.c_ulong),
-                    ("dwMemoryLoad", ctypes.c_ulong),
-                    ("ullTotalPhys", ctypes.c_ulonglong),
-                    ("ullAvailPhys", ctypes.c_ulonglong),
-                    ("ullTotalPageFile", ctypes.c_ulonglong),
-                    ("ullAvailPageFile", ctypes.c_ulonglong),
-                    ("ullTotalVirtual", ctypes.c_ulonglong),
-                    ("ullAvailVirtual", ctypes.c_ulonglong),
-                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
-                ]
-
-            stat = _MemoryStatusEx()
-            stat.dwLength = ctypes.sizeof(_MemoryStatusEx)
-            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
-                return round(stat.ullTotalPhys / (1024**3), 1)
-        except Exception:
-            return 8.0
-
-    meminfo = Path("/proc/meminfo")
-    if meminfo.exists():
-        try:
-            for line in meminfo.read_text(encoding="utf-8").splitlines():
-                if line.startswith("MemTotal:"):
-                    parts = line.split()
-                    if len(parts) >= 2:
-                        kb = int(parts[1])
-                        return round(kb / (1024**2), 1)
-        except (OSError, ValueError):
-            pass
-
-    if hasattr(os, "sysconf"):
-        try:
-            pages = os.sysconf("SC_PHYS_PAGES")
-            page_size = os.sysconf("SC_PAGE_SIZE")
-            if isinstance(pages, int) and isinstance(page_size, int) and pages > 0:
-                return round((pages * page_size) / (1024**3), 1)
-        except (OSError, ValueError):
-            pass
-
-    return 8.0
+    return float(detect_ram_info()["total_gb"])
 
 
 def recommend_model_id(ram_gb: Optional[float] = None) -> str:
@@ -110,7 +296,7 @@ def recommend_model_id(ram_gb: Optional[float] = None) -> str:
 
 
 class ModelManager:
-    """Manage allowlisted GGUF downloads, selection, and hardware recommendations."""
+    """Manage curated and searched Hugging Face GGUF downloads and hardware fit scoring."""
 
     def __init__(self, models_dir: Optional[Path | str] = None) -> None:
         self._explicit_dir = models_dir
@@ -163,8 +349,35 @@ class ModelManager:
         filename = str(MODEL_CATALOG[model_id]["filename"])
         return self.models_dir / filename
 
+    def _safe_target_path(self, filename: str) -> Path:
+        if not _FILENAME_RE.match(filename) or ".." in filename:
+            raise ValueError("Invalid GGUF filename")
+        base_dir = self.models_dir.resolve()
+        target = (base_dir / filename).resolve()
+        if target.parent != base_dir:
+            raise ValueError("Invalid target path outside models directory")
+        return target
+
+    def _check_free_space(self, required_bytes: int) -> None:
+        if required_bytes <= 0:
+            return
+        probe = self.models_dir
+        while not probe.exists() and probe.parent != probe:
+            probe = probe.parent
+        try:
+            free_bytes = shutil.disk_usage(probe).free
+        except OSError:
+            return
+        if free_bytes < required_bytes:
+            free_gb = round(free_bytes / (1024**3), 2)
+            req_gb = round(required_bytes / (1024**3), 2)
+            raise ValueError(
+                f"Insufficient disk space: {free_gb} GB free, {req_gb} GB required"
+            )
+
     def get_status(self) -> Dict[str, object]:
-        ram_gb = detect_host_ram_gb()
+        hardware = get_hardware_profile(self.models_dir)
+        ram_gb = float(hardware["ram"]["total_gb"])
         recommended = recommend_model_id(ram_gb)
         active = self.get_active_model()
         entries = []
@@ -172,6 +385,7 @@ class ModelManager:
             path = self.model_path(model_id)
             installed = path.is_file()
             file_size = path.stat().st_size if installed else 0
+            size_gb = float(meta["size_gb"])
             entries.append(
                 {
                     "id": model_id,
@@ -179,12 +393,18 @@ class ModelManager:
                     "repo": meta["repo"],
                     "filename": meta["filename"],
                     "size_bytes": meta["size_bytes"],
+                    "size_gb": size_gb,
                     "size_label": meta["size_label"],
+                    "tier": meta["tier"],
+                    "context_window": meta["context_window"],
+                    "capabilities": dict(meta["capabilities"]),
+                    "description": meta["description"],
                     "tag": meta["tag"],
                     "installed": installed,
                     "file_size_bytes": file_size,
                     "recommended": model_id == recommended,
                     "active": model_id == active,
+                    "fit": classify_model_fit(size_gb, hardware),
                 }
             )
         with self._lock:
@@ -194,6 +414,7 @@ class ModelManager:
             "ram_gb": ram_gb,
             "recommended_model": recommended,
             "active_model": active,
+            "hardware": hardware,
             "models": entries,
             "download": progress,
         }
@@ -209,11 +430,153 @@ class ModelManager:
         self._save_settings(settings)
         return self.get_status()
 
-    def start_download(self, model_id: str) -> Dict[str, object]:
-        if not isinstance(model_id, str) or model_id not in MODEL_CATALOG:
+    def search_models(
+        self,
+        query: str = "",
+        source: str = "huggingface",
+        limit: int = 15,
+    ) -> Dict[str, object]:
+        """Search Hugging Face GGUF repositories or list local Ollama models."""
+        clean_source = (source or "huggingface").strip().lower()
+        clean_query = (query or "").strip()
+        capped_limit = max(1, min(int(limit or 15), 25))
+
+        if clean_source == "ollama":
+            return self._search_ollama(clean_query)
+        if clean_source != "huggingface":
+            raise ValueError("source must be 'huggingface' or 'ollama'")
+        return self._search_huggingface(clean_query, capped_limit)
+
+    def _search_huggingface(self, query: str, limit: int) -> Dict[str, object]:
+        api_url = f"{_HTTPS_SCHEME}://{_HF_HOST}/api/models"
+        params = {
+            "search": query,
+            "filter": "gguf",
+            "sort": "downloads",
+            "direction": "-1",
+            "limit": limit,
+        }
+        response = requests.get(api_url, params=params, timeout=10)
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, list):
+            payload = []
+
+        results: List[Dict[str, object]] = []
+        for item in payload[:limit]:
+            if not isinstance(item, dict):
+                continue
+            repo_id = str(item.get("id") or item.get("modelId") or "").strip()
+            if not repo_id or not _REPO_RE.match(repo_id):
+                continue
+            siblings = item.get("siblings") or []
+            gguf_files = [
+                str(s.get("rfilename", ""))
+                for s in siblings
+                if isinstance(s, dict)
+                and _FILENAME_RE.match(str(s.get("rfilename", "")))
+            ]
+            results.append(
+                {
+                    "id": repo_id,
+                    "repo": repo_id,
+                    "downloads": int(item.get("downloads") or 0),
+                    "likes": int(item.get("likes") or 0),
+                    "tags": list(item.get("tags") or [])[:8],
+                    "gguf_files": gguf_files[:10],
+                }
+            )
+        return {"source": "huggingface", "query": query, "results": results}
+
+    def list_repo_gguf_files(self, repo_id: str) -> Dict[str, object]:
+        """Fetch available .gguf filenames for a verified Hugging Face repository."""
+        clean_repo = (repo_id or "").strip()
+        if not _REPO_RE.match(clean_repo) or ".." in clean_repo:
+            raise ValueError("Invalid Hugging Face repository identifier")
+        encoded = quote(clean_repo, safe="/")
+        api_url = f"{_HTTPS_SCHEME}://{_HF_HOST}/api/models/{encoded}"
+        response = requests.get(api_url, timeout=10)
+        response.raise_for_status()
+        payload = response.json()
+        siblings = payload.get("siblings") if isinstance(payload, dict) else []
+        files = []
+        for sibling in siblings or []:
+            if not isinstance(sibling, dict):
+                continue
+            rfilename = str(sibling.get("rfilename", "")).strip()
+            if _FILENAME_RE.match(rfilename):
+                size_bytes = int(sibling.get("size") or 0)
+                files.append(
+                    {
+                        "filename": rfilename,
+                        "size_bytes": size_bytes,
+                        "download_url": _build_hf_resolve_url(clean_repo, rfilename),
+                    }
+                )
+        return {"repo": clean_repo, "files": files}
+
+    def _search_ollama(self, query: str) -> Dict[str, object]:
+        base_url = (
+            os.getenv("OLLAMA_BASE_URL")
+            or os.getenv("OLLAMA_URL")
+            or f"{_HTTP_SCHEME}://{_DEFAULT_OLLAMA_HOST}"
+        ).rstrip("/")
+        try:
+            response = requests.get(f"{base_url}/api/tags", timeout=3)
+            response.raise_for_status()
+            data = response.json()
+        except Exception:
+            return {"source": "ollama", "query": query, "available": False, "results": []}
+
+        raw_models = data.get("models") if isinstance(data, dict) else []
+        needle = query.lower()
+        results = []
+        for item in raw_models or []:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or item.get("model") or "").strip()
+            if not name:
+                continue
+            if needle and needle not in name.lower():
+                continue
+            size_bytes = int(item.get("size") or 0)
+            results.append(
+                {
+                    "id": name,
+                    "name": name,
+                    "size_bytes": size_bytes,
+                    "size_gb": round(size_bytes / (1024**3), 2) if size_bytes else 0.0,
+                    "installed": True,
+                }
+            )
+        return {"source": "ollama", "query": query, "available": True, "results": results}
+
+    def start_download(
+        self,
+        model_id: Optional[str] = None,
+        repo: Optional[str] = None,
+        filename: Optional[str] = None,
+        expected_size_bytes: int = 0,
+    ) -> Dict[str, object]:
+        if isinstance(model_id, str) and model_id in MODEL_CATALOG:
+            entry = dict(MODEL_CATALOG[model_id])
+            target = self.model_path(model_id)
+            download_url = _catalog_download_url(entry)
+            required_bytes = int(entry["size_bytes"])
+            resolved_id = model_id
+        elif repo and filename:
+            download_url = _build_hf_resolve_url(repo, filename)
+            target = self._safe_target_path(filename.strip())
+            required_bytes = max(0, int(expected_size_bytes or 0))
+            resolved_id = f"{repo.strip()}/{filename.strip()}"
+            entry = {
+                "id": resolved_id,
+                "repo": repo.strip(),
+                "filename": filename.strip(),
+                "size_bytes": required_bytes,
+            }
+        else:
             raise ValueError("Invalid model_id")
-        entry = MODEL_CATALOG[model_id]
-        target = self.model_path(model_id)
 
         with self._lock:
             if self._worker_thread and self._worker_thread.is_alive():
@@ -223,7 +586,7 @@ class ModelManager:
                 size = target.stat().st_size
                 self._progress = {
                     "status": "completed",
-                    "model_id": model_id,
+                    "model_id": resolved_id,
                     "downloaded_bytes": size,
                     "total_bytes": size,
                     "percent": 100.0,
@@ -232,19 +595,21 @@ class ModelManager:
                 }
                 return dict(self._progress)
 
+            self._check_free_space(required_bytes)
+
             self._cancel_event.clear()
             self._progress = {
                 "status": "downloading",
-                "model_id": model_id,
+                "model_id": resolved_id,
                 "downloaded_bytes": 0,
-                "total_bytes": int(entry["size_bytes"]),
+                "total_bytes": required_bytes,
                 "percent": 0.0,
                 "speed_bps": 0.0,
                 "error": "",
             }
             self._worker_thread = threading.Thread(
                 target=self._download_worker,
-                args=(entry, target),
+                args=(entry, target, download_url),
                 daemon=True,
             )
             self._worker_thread.start()
@@ -262,9 +627,14 @@ class ModelManager:
         if thread is not None:
             thread.join(timeout=timeout)
 
-    def _download_worker(self, entry: Dict[str, object], target: Path) -> None:
+    def _download_worker(
+        self,
+        entry: Dict[str, object],
+        target: Path,
+        download_url: str,
+    ) -> None:
         model_id = str(entry["id"])
-        url = _catalog_download_url(entry)
+        url = validate_huggingface_gguf_url(download_url)
         self.models_dir.mkdir(parents=True, exist_ok=True)
         part_path = target.with_name(target.name + ".part")
         start_time = time.monotonic()
@@ -274,7 +644,11 @@ class ModelManager:
             with requests.get(url, stream=True, timeout=30) as response:
                 response.raise_for_status()
                 header_len = response.headers.get("Content-Length")
-                total_bytes = int(header_len) if header_len and header_len.isdigit() else int(entry["size_bytes"])
+                total_bytes = (
+                    int(header_len)
+                    if header_len and header_len.isdigit()
+                    else int(entry.get("size_bytes") or 0)
+                )
 
                 with self._lock:
                     self._progress["total_bytes"] = total_bytes
@@ -298,7 +672,11 @@ class ModelManager:
                         handle.write(chunk)
                         downloaded += len(chunk)
                         elapsed = max(time.monotonic() - start_time, 1e-6)
-                        percent = round((downloaded / total_bytes) * 100.0, 2) if total_bytes > 0 else 0.0
+                        percent = (
+                            round((downloaded / total_bytes) * 100.0, 2)
+                            if total_bytes > 0
+                            else 0.0
+                        )
                         with self._lock:
                             self._progress.update(
                                 {
@@ -316,10 +694,11 @@ class ModelManager:
                 return
 
             os.replace(part_path, target)
-            settings = self._load_settings()
-            if not settings.get("active_model"):
-                settings["active_model"] = model_id
-                self._save_settings(settings)
+            if model_id in MODEL_CATALOG:
+                settings = self._load_settings()
+                if not settings.get("active_model"):
+                    settings["active_model"] = model_id
+                    self._save_settings(settings)
 
             with self._lock:
                 final_size = target.stat().st_size if target.exists() else downloaded

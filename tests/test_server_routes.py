@@ -312,7 +312,7 @@ def test_models_endpoints_allowlist_download_cancel_and_select(route_server, mon
     assert listing.status_code == 200
     body = listing.json()
     assert body["recommended_model"] in {"lfm3-1.7b", "lfm2.5-2.6b"}
-    assert len(body["models"]) == 2
+    assert len(body["models"]) >= 10
     assert body["active_model"] is None
 
     bad_dl = requests.post(

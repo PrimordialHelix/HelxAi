@@ -2,10 +2,12 @@ import logging
 import os
 import time
 import traceback
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
+from helxai.config import load_user_settings, save_user_settings
 from helxai.speech.speech_to_text import transcribe_speech
 from helxai.speech.text_to_speech import speak_text
+from helxai.system.hardware import get_hardware_profile
 from helxai.tools.google_search import search_google
 
 
@@ -112,6 +114,14 @@ class ServerRoutesMixin:
             self._send_json({"voice_input": True, "voice_output": True})
             return
 
+        if parsed_path.path == "/api/hardware":
+            self._send_json(get_hardware_profile(self._get_model_manager().models_dir))
+            return
+
+        if parsed_path.path == "/api/settings":
+            self._send_json(load_user_settings())
+            return
+
         if parsed_path.path == "/api/models":
             payload = self._get_model_manager().get_status()
             has_hosted_key = any(
@@ -119,6 +129,26 @@ class ServerRoutesMixin:
                 for key in ("GROQ_API_KEY", "OPENROUTER_API_KEY", "CLOUDFLARE_API_TOKEN")
             )
             payload["has_hosted_provider"] = has_hosted_key
+            self._send_json(payload)
+            return
+
+        if parsed_path.path == "/api/models/search":
+            params = parse_qs(parsed_path.query)
+            query = (params.get("q") or [""])[0]
+            source = (params.get("source") or ["huggingface"])[0]
+            repo = (params.get("repo") or [""])[0].strip()
+            try:
+                if repo:
+                    payload = self._get_model_manager().list_repo_gguf_files(repo)
+                else:
+                    payload = self._get_model_manager().search_models(query=query, source=source)
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            except Exception as error:
+                logging.warning("model_search_error error=%s", error)
+                self._send_json({"error": "Model search failed", "results": []}, status=502)
+                return
             self._send_json(payload)
             return
 
@@ -287,11 +317,27 @@ class ServerRoutesMixin:
             self._send_json({"conversation": conversation}, status=201)
             return
 
+        if parsed_path.path == "/api/settings":
+            try:
+                data = self._read_json_body()
+                payload = save_user_settings(data)
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            self._send_json(payload)
+            return
+
         if parsed_path.path == "/api/models/download":
             try:
                 data = self._read_json_body()
                 model_id = data.get("model_id")
-                progress = self._get_model_manager().start_download(model_id)
+                repo = data.get("repo")
+                filename = data.get("filename")
+                progress = self._get_model_manager().start_download(
+                    model_id=model_id,
+                    repo=repo,
+                    filename=filename,
+                )
             except ValueError as error:
                 self._send_json({"error": str(error)}, status=400)
                 return
