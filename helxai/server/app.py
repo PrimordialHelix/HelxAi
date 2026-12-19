@@ -12,7 +12,7 @@ import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 from helxai.brain import BrainRouter
-from helxai.config import PROJECT_DIR
+from helxai.config import PROJECT_DIR, UI_DIR
 from helxai.memory.conversation_store import ConversationStore
 from helxai.models import ModelManager
 from helxai.orchestrator import HelxMasterOrchestrator
@@ -21,7 +21,6 @@ from helxai.server.helpers import ServerHelpersMixin
 from helxai.server.routes import ServerRoutesMixin
 from helxai.usage_tracker import UsageTracker
 
-UI_DIR = PROJECT_DIR / "ui"
 UI_FILE = UI_DIR / "index.html"
 UI_STYLES_FILE = UI_DIR / "styles.css"
 UI_SCRIPT_FILE = UI_DIR / "app.js"
@@ -310,6 +309,16 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
 DEFAULT_HOST = "127.0.0.1"
 
 
+class HelxHTTPServer(ThreadingHTTPServer):
+    """Threaded HTTP server for the local HelxAI web and desktop runtime."""
+
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def __init__(self, server_address=(DEFAULT_HOST, 0), request_handler_class=HelxHTTPRequestHandler):
+        super().__init__(server_address, request_handler_class)
+
+
 def resolve_bind_host(host=None):
     candidate = host if host is not None else os.getenv("HELX_HOST", "")
     candidate = str(candidate or "").strip()
@@ -322,9 +331,10 @@ def run_server(port=8080, host=None):
     print(f"Serving UI from: {UI_FILE}")
 
     server_address = (bind_host, port)
-    httpd = ThreadingHTTPServer(server_address, HelxHTTPRequestHandler)
+    httpd = HelxHTTPServer(server_address, HelxHTTPRequestHandler)
+    bound_port = httpd.server_address[1]
 
-    print(f"Server running at: http://{bind_host}:{port}")
+    print(f"Server running at: http://{bind_host}:{bound_port}")
     print("Press Ctrl+C to stop the server")
 
     try:
@@ -332,6 +342,7 @@ def run_server(port=8080, host=None):
     except KeyboardInterrupt:
         print("\nStopping server...")
         httpd.shutdown()
+        httpd.server_close()
         print("Server stopped")
 
 

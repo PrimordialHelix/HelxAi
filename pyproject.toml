@@ -22,6 +22,7 @@ dependencies = [
 
 [project.scripts]
 helxai = "helxai.cli:main"
+helxai-desktop = "helxai.desktop:main"
 
 [tool.setuptools.packages.find]
 include = ["helxai*"]

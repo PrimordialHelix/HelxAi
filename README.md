@@ -36,6 +36,31 @@ helxai 8080
 You can also run directly with `python -m helxai.cli 8080`, or use `launch.bat` and
 `launch.sh`. Open `http://localhost:8080` in your browser.
 
+## Desktop App & Portable Windows Executable
+
+To run HelxAI Studio in a native desktop window (no separate browser tab):
+
+```powershell
+python -m pip install -r requirements-desktop.txt
+helxai --desktop
+# or
+helxai-desktop
+```
+
+To build a portable Windows folder bundle (`dist\HelxAI\HelxAI.exe`) that runs on
+other Windows PCs without installing Python:
+
+```powershell
+python -m pip install -r requirements-desktop.txt
+.\scripts\build_exe.ps1
+```
+
+The build packages `ui/`, `knowledge/`, and `assets/` into `dist\HelxAI\`. When
+launched from the frozen executable, user conversations, memory, settings, and
+downloaded models are stored in `%LOCALAPPDATA%\HelxAI` so the folder works from
+any location. To share it with another Windows PC, zip the entire `dist\HelxAI\`
+folder, extract it on the target machine, and run `HelxAI.exe`.
+
 ## Configuration
 
 Copy `.env.example` to `.env` and set only the variables for services you use.

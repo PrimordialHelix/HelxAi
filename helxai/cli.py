@@ -31,6 +31,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Start the server without opening a browser window.",
     )
+    parser.add_argument(
+        "--desktop",
+        action="store_true",
+        help="Launch HelxAI Studio in a native desktop window via pywebview.",
+    )
+    parser.add_argument(
+        "--browser",
+        action="store_true",
+        help="With --desktop, fall back to the default web browser if pywebview is not installed.",
+    )
     return parser
 
 
@@ -38,6 +48,11 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO)
     bind_host = resolve_bind_host(args.host)
+
+    if args.desktop:
+        from helxai.desktop import launch_desktop
+
+        return launch_desktop(host=bind_host, port=0, browser_fallback=args.browser)
 
     server_thread = threading.Thread(
         target=run_server,
