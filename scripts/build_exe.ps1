@@ -7,6 +7,8 @@ param(
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$UvCmd = Get-Command uv -ErrorAction SilentlyContinue
+$UseUv = $null -ne $UvCmd
 $VenvPython = Join-Path $RepoRoot ".venv\Scripts\python.exe"
 if (Test-Path $VenvPython) {
     $PythonExe = $VenvPython
@@ -14,10 +16,19 @@ if (Test-Path $VenvPython) {
     $PythonExe = "python"
 }
 
-& $PythonExe -c "import PyInstaller" 2>$null
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "PyInstaller is not installed. Run: $PythonExe -m pip install -r requirements-desktop.txt"
-    exit 1
+if ($UseUv) {
+    & uv run --group desktop python -c "import PyInstaller" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        $UseUv = $false
+    }
+}
+
+if (-not $UseUv) {
+    & $PythonExe -c "import PyInstaller" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "PyInstaller is not installed. Run: uv sync --group desktop (or $PythonExe -m pip install -r requirements-desktop.txt)"
+        exit 1
+    }
 }
 
 $EntryScript = Join-Path $RepoRoot "helxai\desktop.py"
@@ -62,7 +73,11 @@ $PyInstallerArgs += $EntryScript
 
 Push-Location $RepoRoot
 try {
-    & $PythonExe @PyInstallerArgs
+    if ($UseUv) {
+        & uv run --group desktop python @PyInstallerArgs
+    } else {
+        & $PythonExe @PyInstallerArgs
+    }
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }

@@ -158,10 +158,7 @@ DEFAULT_USER_SETTINGS: Dict[str, object] = {
     "default_private": False,
 }
 
-_API_KEY_ENV_MAP: Dict[str, tuple[str, ...]] = {
-    "groq": ("GROQ_API_KEY",),
-    "openrouter": ("OPENROUTER_API_KEY",),
-    "cloudflare": ("CLOUDFLARE_API_TOKEN",),
+_SEARCH_KEY_ENV_MAP: Dict[str, tuple[str, ...]] = {
     "serper": ("SERPER_API_KEY",),
     "brave": ("BRAVE_API_KEY", "BRAVE_SEARCH_API_KEY"),
 }
@@ -172,12 +169,22 @@ def get_settings_path() -> Path:
     return get_writable_data_dir() / "settings.json"
 
 
-def get_masked_api_keys() -> Dict[str, Dict[str, bool]]:
-    """Return configured flags for provider keys without ever exposing raw secrets."""
-    masked: Dict[str, Dict[str, bool]] = {}
-    for provider, env_names in _API_KEY_ENV_MAP.items():
-        configured = any(bool(os.getenv(name, "").strip()) for name in env_names)
-        masked[provider] = {"configured": configured}
+def get_masked_api_keys() -> Dict[str, Dict[str, object]]:
+    """Return configured flags and masked previews without ever exposing raw secrets."""
+    from helxai.providers.registry import ProviderRegistry, mask_secret
+
+    masked: Dict[str, Dict[str, object]] = ProviderRegistry().get_masked_secrets()
+    for provider, env_names in _SEARCH_KEY_ENV_MAP.items():
+        value = ""
+        for name in env_names:
+            candidate = os.getenv(name, "").strip()
+            if candidate:
+                value = candidate
+                break
+        masked[provider] = {
+            "configured": bool(value),
+            "masked": mask_secret(value),
+        }
     return masked
 
 

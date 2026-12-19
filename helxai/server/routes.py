@@ -1,5 +1,4 @@
 import logging
-import os
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +12,7 @@ from helxai.features.remote import RemotePairingManager
 from helxai.features.speech.speech_to_text import transcribe_speech
 from helxai.features.speech.text_to_speech import speak_text
 from helxai.features.tools.google_search import search_google
+from helxai.providers.registry import ProviderRegistry
 
 
 class ServerRoutesMixin:
@@ -22,6 +22,7 @@ class ServerRoutesMixin:
     benchmark_runner_instance = None
     remote_manager_instance = None
     remote_auth_manager = None
+    provider_registry_instance = None
 
     @classmethod
     def _get_code_workspace(cls):
@@ -40,6 +41,12 @@ class ServerRoutesMixin:
         if cls.remote_manager_instance is None:
             cls.remote_manager_instance = RemotePairingManager()
         return cls.remote_manager_instance
+
+    @classmethod
+    def _get_provider_registry(cls):
+        if cls.provider_registry_instance is None:
+            cls.provider_registry_instance = ProviderRegistry()
+        return cls.provider_registry_instance
 
     def _enforce_remote_auth(self, path):
         remote_mgr = getattr(self, "remote_auth_manager", None)
@@ -216,16 +223,21 @@ class ServerRoutesMixin:
             return
 
         if parsed_path.path == "/api/settings":
-            self._send_json(load_user_settings())
+            payload = load_user_settings()
+            registry = self._get_provider_registry()
+            masked = dict(payload.get("api_keys", {}))
+            masked.update(registry.get_masked_secrets())
+            payload["api_keys"] = masked
+            self._send_json(payload)
+            return
+
+        if parsed_path.path == "/api/providers":
+            self._send_json({"providers": self._get_provider_registry().list_providers()})
             return
 
         if parsed_path.path == "/api/models":
             payload = self._get_model_manager().get_status()
-            has_hosted_key = any(
-                bool(os.getenv(key, "").strip())
-                for key in ("GROQ_API_KEY", "OPENROUTER_API_KEY", "CLOUDFLARE_API_TOKEN")
-            )
-            payload["has_hosted_provider"] = has_hosted_key
+            payload["has_hosted_provider"] = self._get_provider_registry().has_any_hosted_key()
             self._send_json(payload)
             return
 
@@ -464,7 +476,38 @@ class ServerRoutesMixin:
             except ValueError as error:
                 self._send_json({"error": str(error)}, status=400)
                 return
+            registry = self._get_provider_registry()
+            masked = dict(payload.get("api_keys", {}))
+            masked.update(registry.get_masked_secrets())
+            payload["api_keys"] = masked
             self._send_json(payload)
+            return
+
+        if parsed_path.path == "/api/settings/api-keys":
+            try:
+                data = self._read_json_body()
+                provider = data.get("provider", "")
+                api_key = data.get("api_key", "")
+                base_url = data.get("base_url")
+                model = data.get("model")
+                account_id = data.get("account_id")
+                registry = self._get_provider_registry()
+                updated = registry.set_api_key(
+                    provider,
+                    api_key,
+                    base_url=base_url,
+                    model=model,
+                    account_id=account_id,
+                )
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            self._send_json(
+                {
+                    "provider": updated,
+                    "api_keys": registry.get_masked_secrets(),
+                }
+            )
             return
 
         if parsed_path.path == "/api/models/download":
@@ -801,6 +844,21 @@ class ServerRoutesMixin:
         parsed_path = urlparse(self.path)
         path_parts = [part for part in parsed_path.path.strip("/").split("/") if part]
         if not self._enforce_remote_auth(parsed_path.path):
+            return
+
+        if len(path_parts) == 4 and path_parts[:3] == ["api", "settings", "api-keys"]:
+            try:
+                registry = self._get_provider_registry()
+                result = registry.delete_api_key(path_parts[3])
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            self._send_json(
+                {
+                    "provider": result,
+                    "api_keys": registry.get_masked_secrets(),
+                }
+            )
             return
 
         if len(path_parts) == 3 and path_parts[:2] == ["api", "conversations"]:
