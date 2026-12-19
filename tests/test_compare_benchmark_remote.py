@@ -6,12 +6,12 @@ from pathlib import Path
 import pytest
 import requests
 
-from helxai.benchmark import BenchmarkRunner
-from helxai.memory.conversation_store import ConversationStore
-from helxai.models import ModelManager
-from helxai.orchestrator.master_orchestrator import HelxMasterOrchestrator
-from helxai.remote import RemotePairingManager, build_qr_matrix, render_qr_svg
+from helxai.brain.orchestrator.master_orchestrator import HelxMasterOrchestrator
+from helxai.features.benchmark import BenchmarkRunner
+from helxai.features.models import ModelManager
+from helxai.features.remote import RemotePairingManager, build_qr_matrix, render_qr_svg
 from helxai.server.app import HelxHTTPRequestHandler
+from helxai.storage.memory.conversation_store import ConversationStore
 
 _HTTP_SCHEME = "http"
 

@@ -2,7 +2,7 @@ import re
 import time
 from collections import Counter
 
-from helxai.tools.google_search import search_google
+from helxai.features.tools.google_search import search_google
 
 
 class CommandHandlersMixin:

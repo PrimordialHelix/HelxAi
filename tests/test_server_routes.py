@@ -6,10 +6,10 @@ import pytest
 import requests
 
 import helxai.server.routes as routes_module
-from helxai.memory.conversation_store import ConversationStore
-from helxai.models import ModelManager
-from helxai.orchestrator.master_orchestrator import HelxMasterOrchestrator
+from helxai.brain.orchestrator.master_orchestrator import HelxMasterOrchestrator
+from helxai.features.models import ModelManager
 from helxai.server.app import HelxHTTPRequestHandler
+from helxai.storage.memory.conversation_store import ConversationStore
 
 
 class _StubUsageTracker:
@@ -351,7 +351,7 @@ def test_models_endpoints_allowlist_download_cancel_and_select(route_server, mon
             return _FakeStream()
         return real_get(url, *args, **kwargs)
 
-    monkeypatch.setattr("helxai.models.manager.requests.get", _fake_get)
+    monkeypatch.setattr("helxai.features.models.manager.requests.get", _fake_get)
     started = requests.post(
         f"{route_server}/api/models/download",
         json={"model_id": "lfm3-1.7b"},

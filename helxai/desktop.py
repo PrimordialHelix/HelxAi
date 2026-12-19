@@ -14,7 +14,7 @@ import webbrowser
 from datetime import datetime, timezone
 from typing import Optional
 
-from helxai.config import get_writable_data_dir, is_frozen
+from helxai.core.config import get_writable_data_dir, is_frozen
 from helxai.server.app import DEFAULT_HOST, HelxHTTPServer, resolve_bind_host
 
 WINDOW_TITLE = "HelxAI Studio"

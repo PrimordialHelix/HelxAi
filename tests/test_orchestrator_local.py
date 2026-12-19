@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
-from helxai.orchestrator.local_actions import HelxLocalActions
-from helxai.orchestrator.master_orchestrator import HelxMasterOrchestrator
+from helxai.brain.orchestrator.local_actions import HelxLocalActions
+from helxai.brain.orchestrator.master_orchestrator import HelxMasterOrchestrator
 
 
 class FakeBrain:

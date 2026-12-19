@@ -12,14 +12,14 @@ import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 from helxai.brain import BrainRouter
-from helxai.config import PROJECT_DIR, UI_DIR
-from helxai.memory.conversation_store import ConversationStore
-from helxai.models import ModelManager
-from helxai.orchestrator import HelxMasterOrchestrator
+from helxai.brain.orchestrator import HelxMasterOrchestrator
+from helxai.core.config import PROJECT_DIR, UI_DIR
+from helxai.core.usage import UsageTracker
+from helxai.features.models import ModelManager
 from helxai.providers import offline_model
 from helxai.server.helpers import ServerHelpersMixin
 from helxai.server.routes import ServerRoutesMixin
-from helxai.usage_tracker import UsageTracker
+from helxai.storage.memory.conversation_store import ConversationStore
 
 UI_FILE = UI_DIR / "index.html"
 UI_STYLES_FILE = UI_DIR / "styles.css"
@@ -143,7 +143,7 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
 
     def _brain_for_conversation(self, conversation_id):
         brain = self._get_brain(f"conversation:{conversation_id}")
-        from helxai.memory.identity_memory import IdentityMemory
+        from helxai.storage.memory.identity_memory import IdentityMemory
 
         global_sess = IdentityMemory.get_global_session()
         brain.session_identity = global_sess["identity"]

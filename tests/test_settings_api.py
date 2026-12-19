@@ -9,10 +9,10 @@ import pytest
 import requests
 
 from helxai.brain.memory_agent import MemoryAgent
-from helxai.config import load_user_settings, save_user_settings
-from helxai.memory.memory_manager import MemoryManager
-from helxai.models import ModelManager
+from helxai.core.config import load_user_settings, save_user_settings
+from helxai.features.models import ModelManager
 from helxai.server.app import HelxHTTPRequestHandler
+from helxai.storage.memory.memory_manager import MemoryManager
 
 
 @pytest.fixture()

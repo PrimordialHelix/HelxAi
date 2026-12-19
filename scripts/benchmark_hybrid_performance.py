@@ -10,12 +10,12 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from helxai.brain.agent_governor import AgentGovernor
-from helxai.memory.memory_manager import MemoryManager
-from helxai.perf import (
+from helxai.core.perf import (
     HAS_COMPILED_ACCELERATOR,
     score_governor_candidate_fast,
     score_memory_entry_fast,
 )
+from helxai.storage.memory.memory_manager import MemoryManager
 
 
 def baseline_memory_score(query_keywords, entry_keywords, emotion, entry_emotion, age_hours, importance, is_summary):

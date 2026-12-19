@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from helxai.system import hardware
+from helxai.core import hardware
 
 
 def test_detect_gpu_info_parses_nvidia_smi_and_uses_no_window_flag(monkeypatch):

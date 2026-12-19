@@ -1,7 +1,7 @@
 import re
 from typing import Dict, List
 
-from helxai.perf import score_governor_candidate_fast
+from helxai.core.perf import score_governor_candidate_fast
 
 
 class AgentGovernor:

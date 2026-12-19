@@ -1,7 +1,7 @@
-from helxai.evaluator.core import EvaluationLoop
-from helxai.evaluator.improver import SystemImprover
-from helxai.evaluator.judge import StrictJudge
-from helxai.evaluator.question_generator import QuestionGenerator
+from helxai.features.evaluator.core import EvaluationLoop
+from helxai.features.evaluator.improver import SystemImprover
+from helxai.features.evaluator.judge import StrictJudge
+from helxai.features.evaluator.question_generator import QuestionGenerator
 
 _PASSING_MATH_REPLY = (
     "36 is the answer to what is 15 percent of 240? "
@@ -52,7 +52,7 @@ def test_question_generator_returns_diverse_questions():
 
 def test_system_improver_records_failures_in_tmp_path(monkeypatch, tmp_path):
     called = []
-    monkeypatch.setattr("helxai.evaluator.improver_fixes.fix_provider_health", lambda: called.append(True))
+    monkeypatch.setattr("helxai.features.evaluator.improver_fixes.fix_provider_health", lambda: called.append(True))
 
     improver = SystemImprover()
     improver.log_file = str(tmp_path / "evaluator_improvements.json")
@@ -74,9 +74,9 @@ def test_system_improver_records_failures_in_tmp_path(monkeypatch, tmp_path):
 
 def test_evaluation_loop_single_iteration_offline(monkeypatch, tmp_path):
     monkeypatch.setattr(EvaluationLoop, "_ensure_server_running", lambda self: None)
-    monkeypatch.setattr("helxai.evaluator.core.time.sleep", lambda _seconds: None)
-    monkeypatch.setattr("helxai.evaluator.improver_fixes.fix_provider_health", lambda: None)
-    monkeypatch.setattr("helxai.evaluator.improver_fixes.fix_helx_timeouts", lambda: None)
+    monkeypatch.setattr("helxai.features.evaluator.core.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr("helxai.features.evaluator.improver_fixes.fix_provider_health", lambda: None)
+    monkeypatch.setattr("helxai.features.evaluator.improver_fixes.fix_helx_timeouts", lambda: None)
 
     loop = EvaluationLoop(max_iter=1)
     loop.improver.log_file = str(tmp_path / "improvements.json")

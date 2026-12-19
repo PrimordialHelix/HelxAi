@@ -24,6 +24,18 @@ dependencies = [
 helxai = "helxai.cli:main"
 helxai-desktop = "helxai.desktop:main"
 
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "black==26.12.0",
+    "ruff==0.9.10",
+]
+desktop = [
+    "pywebview>=5.3",
+    "pyinstaller>=6.10",
+]
+
 [tool.setuptools.packages.find]
 include = ["helxai*"]
 

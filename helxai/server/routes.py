@@ -5,14 +5,14 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlparse
 
-from helxai.benchmark import BenchmarkRunner
-from helxai.coding_agent import CodeWorkspace, extract_proposed_edits
-from helxai.config import load_user_settings, save_user_settings
-from helxai.remote import RemotePairingManager
-from helxai.speech.speech_to_text import transcribe_speech
-from helxai.speech.text_to_speech import speak_text
-from helxai.system.hardware import get_hardware_profile
-from helxai.tools.google_search import search_google
+from helxai.core.config import load_user_settings, save_user_settings
+from helxai.core.hardware import get_hardware_profile
+from helxai.features.benchmark import BenchmarkRunner
+from helxai.features.coding_agent import CodeWorkspace, extract_proposed_edits
+from helxai.features.remote import RemotePairingManager
+from helxai.features.speech.speech_to_text import transcribe_speech
+from helxai.features.speech.text_to_speech import speak_text
+from helxai.features.tools.google_search import search_google
 
 
 class ServerRoutesMixin:

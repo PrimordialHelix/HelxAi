@@ -37,7 +37,7 @@ $PyInstallerArgs = @(
     "--paths", $RepoRoot,
     "--hidden-import", "helxai.server.app",
     "--hidden-import", "helxai.desktop",
-    "--hidden-import", "helxai.system.hardware"
+    "--hidden-import", "helxai.core.hardware"
 )
 
 foreach ($AssetDir in @("ui", "knowledge", "assets")) {

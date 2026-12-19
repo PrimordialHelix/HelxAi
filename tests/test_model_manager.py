@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from helxai.models.manager import (
+from helxai.features.models.manager import (
     MODEL_CATALOG,
     ModelManager,
     recommend_model_id,
@@ -85,7 +85,7 @@ def test_model_manager_search_huggingface_and_ollama_offline(tmp_path, monkeypat
             ]
         )
 
-    monkeypatch.setattr("helxai.models.manager.requests.get", _fake_get)
+    monkeypatch.setattr("helxai.features.models.manager.requests.get", _fake_get)
     manager = ModelManager(models_dir=tmp_path)
 
     hf = manager.search_models(query="qwen", source="huggingface")
@@ -107,7 +107,7 @@ def test_model_manager_checks_free_disk_space_before_download(tmp_path, monkeypa
 
     Usage = namedtuple("Usage", ["total", "used", "free"])
     monkeypatch.setattr(
-        "helxai.models.manager.shutil.disk_usage",
+        "helxai.features.models.manager.shutil.disk_usage",
         lambda _p: Usage(total=1_000_000, used=999_000, free=1_000),
     )
     manager = ModelManager(models_dir=tmp_path)
@@ -165,7 +165,7 @@ def test_model_manager_streams_to_part_and_atomically_renames(tmp_path, monkeypa
         requested_urls.append(url)
         return _FakeResponse()
 
-    monkeypatch.setattr("helxai.models.manager.requests.get", _fake_get)
+    monkeypatch.setattr("helxai.features.models.manager.requests.get", _fake_get)
     manager = ModelManager(models_dir=tmp_path)
 
     initial = manager.start_download("lfm3-1.7b")
@@ -209,7 +209,7 @@ def test_model_manager_cancellation_cleans_up_part_file(tmp_path, monkeypatch):
                 time.sleep(0.02)
                 yield b"Y" * 128
 
-    monkeypatch.setattr("helxai.models.manager.requests.get", lambda *a, **kw: _SlowResponse())
+    monkeypatch.setattr("helxai.features.models.manager.requests.get", lambda *a, **kw: _SlowResponse())
     manager = ModelManager(models_dir=tmp_path)
     manager.start_download("lfm2.5-2.6b")
 

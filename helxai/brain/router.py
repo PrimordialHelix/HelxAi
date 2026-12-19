@@ -2,21 +2,21 @@ import time
 
 from dotenv import load_dotenv
 
-from helxai.config import DATA_DIR, PROJECT_DIR
-from helxai.memory.conversation_search import ConversationSearch
-from helxai.memory.identity_memory import IdentityMemory
-from helxai.memory.long_term_memory import LongTermMemoryStore
-from helxai.memory.memory_manager import MemoryManager
-from helxai.memory.restriction_store import RestrictionStore
-from helxai.memory.user_profile import UserProfileStore
-from helxai.personality.engine import HelxHubbyEngine
-from helxai.personality.feedback_handler import FeedbackHandler
-from helxai.personality.knowledge_engine import KnowledgeEngine
-from helxai.personality.normal_mode import NormalMode
-from helxai.personality.personality_config import PersonalityConfig
-from helxai.personality.personality_engine import PersonalityEngine
-from helxai.personality.planner_mode import PlannerMode
-from helxai.tools.project_debugger import ProjectDebugger
+from helxai.brain.personality.engine import HelxHubbyEngine
+from helxai.brain.personality.feedback_handler import FeedbackHandler
+from helxai.brain.personality.knowledge_engine import KnowledgeEngine
+from helxai.brain.personality.normal_mode import NormalMode
+from helxai.brain.personality.personality_config import PersonalityConfig
+from helxai.brain.personality.personality_engine import PersonalityEngine
+from helxai.brain.personality.planner_mode import PlannerMode
+from helxai.core.config import DATA_DIR, PROJECT_DIR
+from helxai.features.tools.project_debugger import ProjectDebugger
+from helxai.storage.memory.conversation_search import ConversationSearch
+from helxai.storage.memory.identity_memory import IdentityMemory
+from helxai.storage.memory.long_term_memory import LongTermMemoryStore
+from helxai.storage.memory.memory_manager import MemoryManager
+from helxai.storage.memory.restriction_store import RestrictionStore
+from helxai.storage.memory.user_profile import UserProfileStore
 
 load_dotenv(PROJECT_DIR / ".env")
 

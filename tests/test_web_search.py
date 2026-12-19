@@ -2,7 +2,7 @@ from unittest.mock import Mock, patch
 
 import requests
 
-from helxai.tools.google_search import search_google
+from helxai.features.tools.google_search import search_google
 
 
 def test_serper_results_are_used_before_brave():
@@ -17,8 +17,8 @@ def test_serper_results_are_used_before_brave():
     with patch.dict(
         "os.environ",
         {"SERPER_API_KEY": "serper-test-key", "BRAVE_API_KEY": "brave-test-key"},
-    ), patch("helxai.tools.google_search.requests.post", return_value=serper_response) as post, patch(
-        "helxai.tools.google_search.requests.get"
+    ), patch("helxai.features.tools.google_search.requests.post", return_value=serper_response) as post, patch(
+        "helxai.features.tools.google_search.requests.get"
     ) as get:
         result = search_google("test query")
 
@@ -39,10 +39,10 @@ def test_brave_is_used_when_serper_fails():
         "os.environ",
         {"SERPER_API_KEY": "serper-test-key", "BRAVE_API_KEY": "brave-test-key"},
     ), patch(
-        "helxai.tools.google_search.requests.post",
+        "helxai.features.tools.google_search.requests.post",
         side_effect=requests.HTTPError("Serper rate limited"),
     ) as post, patch(
-        "helxai.tools.google_search.requests.get", return_value=brave_response
+        "helxai.features.tools.google_search.requests.get", return_value=brave_response
     ) as get:
         result = search_google("test query")
 
@@ -55,7 +55,7 @@ def test_brave_is_used_when_serper_fails():
 
 def test_network_errors_return_empty_results():
     with patch.dict("os.environ", {"SERPER_API_KEY": "", "BRAVE_API_KEY": ""}), patch(
-        "helxai.tools.google_search.requests.get",
+        "helxai.features.tools.google_search.requests.get",
         side_effect=requests.ConnectionError("offline"),
     ):
         assert search_google("test query") == []

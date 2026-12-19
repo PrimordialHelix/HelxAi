@@ -3,7 +3,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-from helxai.config import DATA_DIR
+from helxai.core.config import DATA_DIR
 
 
 class AdaptiveAgentWeights:

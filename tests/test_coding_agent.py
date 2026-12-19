@@ -6,11 +6,11 @@ from pathlib import Path
 import pytest
 import requests
 
-from helxai.coding_agent import CodeWorkspace, extract_proposed_edits
-from helxai.memory.conversation_store import ConversationStore
-from helxai.models import ModelManager
-from helxai.orchestrator.master_orchestrator import HelxMasterOrchestrator
+from helxai.brain.orchestrator.master_orchestrator import HelxMasterOrchestrator
+from helxai.features.coding_agent import CodeWorkspace, extract_proposed_edits
+from helxai.features.models import ModelManager
 from helxai.server.app import HelxHTTPRequestHandler
+from helxai.storage.memory.conversation_store import ConversationStore
 
 _HTTP_SCHEME = "http"
 
