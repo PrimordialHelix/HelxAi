@@ -21,6 +21,7 @@ class OpenRouterClient:
         prompt: str,
         conversation_history: Optional[List[dict]] = None,
         system_prompt: Optional[str] = None,
+        thinking_mode: Optional[str] = None,
     ) -> Tuple[Optional[str], int]:
         """Generate response from OpenRouter API."""
         if not self.api_key:
@@ -39,6 +40,8 @@ class OpenRouterClient:
             "max_tokens": 1000,
             "temperature": 0.7,
         }
+        if thinking_mode in {"low", "medium", "high"}:
+            payload["reasoning"] = {"effort": thinking_mode}
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "HTTP-Referer": os.getenv("OPENROUTER_REFERER", "http://localhost:8080"),
@@ -91,10 +94,13 @@ def generate_response(
     prompt: str,
     conversation_history: Optional[List[dict]] = None,
     system_prompt: Optional[str] = None,
+    thinking_mode: Optional[str] = None,
 ) -> Tuple[Optional[str], int]:
     """Generate response from OpenRouter API (legacy function)."""
     client = OpenRouterClient()
-    return client.generate_response(prompt, conversation_history, system_prompt)
+    return client.generate_response(
+        prompt, conversation_history, system_prompt, thinking_mode=thinking_mode
+    )
 
 
 def is_available() -> bool:

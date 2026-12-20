@@ -186,9 +186,33 @@
                     <span id="voiceLabel">Mic</span>
                   </button>
 
-                  <button class="tool-btn is-active" id="thinkToggleBtn" type="button" aria-pressed="true" title="Show reasoning trace">
-                    <span>Think</span>
-                  </button>
+                  <div class="think-group">
+                    <button class="tool-btn is-active" id="thinkToggleBtn" type="button" aria-pressed="true" title="Toggle reasoning mode">
+                      <span>Think</span>
+                    </button>
+                    <select class="compact-select think-level-select" id="thinkLevelSelect" aria-label="Thinking effort">
+                      <option value="auto">Auto</option>
+                      <option value="low">Low</option>
+                      <option value="medium">Medium</option>
+                      <option value="high">High</option>
+                    </select>
+                  </div>
+
+                  <div class="popover-anchor">
+                    <button class="tool-btn" id="mcpBadgeBtn" type="button" aria-expanded="false" title="Connected MCP tools">
+                      <span>MCP</span>
+                      <span class="mono" id="mcpBadgeCount">0</span>
+                    </button>
+                    <div class="floating-popover above" id="mcpPopover" hidden>
+                      <div class="popover-title">MCP Tools</div>
+                      <div class="popover-list" id="mcpPopoverBody">
+                        <span class="muted-note">No MCP servers configured.</span>
+                      </div>
+                      <div class="pop-footer">
+                        <button class="ghost-btn" id="openMcpSettingsBtn" type="button">Manage</button>
+                      </div>
+                    </div>
+                  </div>
 
                   <div class="popover-anchor">
                     <button class="tool-btn" id="personaBtn" type="button" aria-expanded="false">
@@ -585,9 +609,11 @@
               <button class="filter-chip is-active" type="button" data-cap="all">All</button>
               <button class="filter-chip" type="button" data-cap="tools">Agent &amp; tools</button>
               <button class="filter-chip" type="button" data-cap="vision">Vision</button>
+              <button class="filter-chip" type="button" data-cap="coding">Coding</button>
+              <button class="filter-chip" type="button" data-cap="reasoning">Reasoning</button>
               <button class="filter-chip" type="button" data-cap="fast">Small &amp; fast</button>
             </div>
-            <span class="cap-legend mono">Tools · Vision · No GPU</span>
+            <span class="cap-legend mono">Tools · Vision · Code · Reason · CPU</span>
           </div>
         </div>
 
@@ -772,6 +798,49 @@
                 </label>
               </div>
               <div class="mono settings-readout">Memory: Local session &amp; conversation store active.</div>
+            </div>
+
+            <div class="settings-card">
+              <div class="subview-header-inline">
+                <h2 class="settings-card-title">MCP Servers</h2>
+                <span class="mono muted-note" id="mcpStatusNote"></span>
+              </div>
+              <div class="mcp-servers-list" id="mcpServersList"></div>
+              <form class="form-grid mcp-add-form" id="mcpAddForm">
+                <label class="form-field">
+                  <span>Name</span>
+                  <input type="text" id="mcpServerName" placeholder="Filesystem MCP" required>
+                </label>
+                <label class="form-field">
+                  <span>Transport</span>
+                  <select id="mcpServerTransport">
+                    <option value="stdio">stdio (local process)</option>
+                    <option value="http">HTTP / JSON-RPC</option>
+                  </select>
+                </label>
+                <label class="form-field" id="mcpCmdField">
+                  <span>Command</span>
+                  <input type="text" id="mcpServerCommand" placeholder="npx">
+                </label>
+                <label class="form-field" id="mcpArgsField">
+                  <span>Args (space-separated)</span>
+                  <input type="text" id="mcpServerArgs" placeholder="-y @modelcontextprotocol/server-filesystem">
+                </label>
+                <label class="form-field" id="mcpUrlField" hidden>
+                  <span>Server URL</span>
+                  <input type="text" id="mcpServerUrl" placeholder="127.0.0.1:3000/mcp">
+                </label>
+                <label class="form-field">
+                  <span>Tool Approval</span>
+                  <select id="mcpServerApproval">
+                    <option value="ask">Ask before calling</option>
+                    <option value="auto">Auto-allow</option>
+                  </select>
+                </label>
+                <div class="inline-actions mcp-form-actions">
+                  <button class="primary-btn" id="mcpAddBtn" type="submit">Add Server</button>
+                </div>
+              </form>
             </div>
           </div>
 

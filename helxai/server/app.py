@@ -13,7 +13,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 from helxai.brain import BrainRouter
 from helxai.brain.orchestrator import HelxMasterOrchestrator
-from helxai.core.config import PROJECT_DIR, UI_DIR
+from helxai.core.config import PROJECT_DIR, UI_DIR, load_user_settings
 from helxai.core.usage import UsageTracker
 from helxai.features.models import ModelManager
 from helxai.providers import offline_model
@@ -241,6 +241,34 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
 
         return result
 
+    def _resolve_compute_mode(self, provider_name: str) -> str:
+        lower = str(provider_name or "").strip().lower()
+        cloud_names = {
+            "groq",
+            "openrouter",
+            "openai",
+            "anthropic",
+            "gemini",
+            "cloudflare",
+            "deepseek",
+            "mistral",
+            "together",
+            "fireworks",
+            "cohere",
+            "opencode",
+        }
+        if lower in cloud_names:
+            return "Cloud"
+        try:
+            runtime = self._get_local_runtime()
+            rt_status = runtime.get_status()
+            flags = rt_status.get("flags") or {}
+            if rt_status.get("running") and int(flags.get("gpu_layers") or 0) > 0:
+                return "GPU"
+        except Exception:
+            pass
+        return "CPU"
+
     def handle_chat(
         self,
         user_message,
@@ -249,6 +277,7 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
         web_search=False,
         stream=False,
         mode="normal",
+        thinking_mode=None,
     ):
         """Process a chat turn for both standard and streaming endpoints."""
         if not user_message:
@@ -258,6 +287,16 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
         if normalized_mode not in {"normal", "planner", "online"}:
             normalized_mode = "normal"
         effective_web_search = bool(web_search or normalized_mode == "online")
+
+        if thinking_mode is None:
+            saved = load_user_settings().get("settings", {})
+            raw_thinking = saved.get("thinking_mode", "auto")
+            if not saved.get("thinking_enabled", True):
+                raw_thinking = "off"
+        else:
+            raw_thinking = thinking_mode
+        effective_thinking = offline_model.normalize_thinking_mode(raw_thinking)
+        offline_model.set_active_thinking_mode(effective_thinking)
 
         conversation = self._ensure_conversation(conversation_id, is_private=private_mode)
         conversation_id = conversation["id"]
@@ -277,23 +316,36 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
             ]
         )
 
+        turn_start = time.perf_counter()
         response_text = self._cached_response(
             user_message,
             prior_messages,
             private_mode=is_private,
             brain=brain,
-            cache_scope=f"conversation:{conversation_id}:{normalized_mode}",
+            cache_scope=f"conversation:{conversation_id}:{normalized_mode}:{effective_thinking}",
             web_search=effective_web_search,
             request_id=request_id,
         )
+        turn_elapsed_ms = max(1.0, (time.perf_counter() - turn_start) * 1000.0)
 
         provider_name = (brain.last_provider if brain else None) or "normal"
         orchestrator = self._get_orchestrator()
         last_trace = getattr(orchestrator, "last_trace", None) or {}
         route_steps = list(last_trace.get("route", []))
-        latency_ms = last_trace.get("latency_ms", 0)
-        thinking = offline_model.get_last_thinking()
+        latency_ms = last_trace.get("latency_ms", 0) or round(turn_elapsed_ms, 1)
+        thinking = offline_model.get_last_thinking() if effective_thinking != "off" else ""
+        thinking_duration_ms = (
+            offline_model.get_last_thinking_duration_ms() if thinking else 0.0
+        )
         offline_model.clear_last_thinking()
+
+        tokens_out = self.estimate_tokens(response_text)
+        total_sec = max(turn_elapsed_ms / 1000.0, 0.001)
+        tokens_per_sec = round(tokens_out / total_sec, 1) if tokens_out > 0 else 0.0
+        ttft_ms = round(
+            min(turn_elapsed_ms, max(1.0, float(thinking_duration_ms or turn_elapsed_ms))), 1
+        )
+        compute_mode = self._resolve_compute_mode(provider_name)
 
         user_entry = None
         ai_entry = None
@@ -325,7 +377,13 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
             "provider": provider_name,
             "model": provider_name,
             "mode": normalized_mode,
+            "thinking_mode": effective_thinking,
+            "thinking_duration_ms": thinking_duration_ms,
             "tokens_used": self.estimate_tokens(user_message + response_text),
+            "tokens_out": tokens_out,
+            "tokens_per_sec": tokens_per_sec,
+            "ttft_ms": ttft_ms,
+            "compute_mode": compute_mode,
             "status": "success",
             "web_search": effective_web_search,
             "request_id": request_id,

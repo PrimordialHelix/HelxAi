@@ -18,6 +18,9 @@
     voiceSupported: false,
     voiceEnabled: false,
     thinkingEnabled: true,
+    thinkingMode: "auto",
+    lastActiveThinkingMode: "auto",
+    mcpServers: [],
     streaming: false,
     abortController: null,
     filterQuery: "",
@@ -156,6 +159,24 @@
     voiceToggleBtn: document.getElementById("voiceToggleBtn"),
     voiceLabel: document.getElementById("voiceLabel"),
     thinkToggleBtn: document.getElementById("thinkToggleBtn"),
+    thinkLevelSelect: document.getElementById("thinkLevelSelect"),
+    mcpBadgeBtn: document.getElementById("mcpBadgeBtn"),
+    mcpBadgeCount: document.getElementById("mcpBadgeCount"),
+    mcpPopover: document.getElementById("mcpPopover"),
+    mcpPopoverBody: document.getElementById("mcpPopoverBody"),
+    openMcpSettingsBtn: document.getElementById("openMcpSettingsBtn"),
+    mcpStatusNote: document.getElementById("mcpStatusNote"),
+    mcpServersList: document.getElementById("mcpServersList"),
+    mcpAddForm: document.getElementById("mcpAddForm"),
+    mcpServerName: document.getElementById("mcpServerName"),
+    mcpServerTransport: document.getElementById("mcpServerTransport"),
+    mcpCmdField: document.getElementById("mcpCmdField"),
+    mcpArgsField: document.getElementById("mcpArgsField"),
+    mcpUrlField: document.getElementById("mcpUrlField"),
+    mcpServerCommand: document.getElementById("mcpServerCommand"),
+    mcpServerArgs: document.getElementById("mcpServerArgs"),
+    mcpServerUrl: document.getElementById("mcpServerUrl"),
+    mcpServerApproval: document.getElementById("mcpServerApproval"),
     personaBtn: document.getElementById("personaBtn"),
     personaLabel: document.getElementById("personaLabel"),
     personaPopover: document.getElementById("personaPopover"),
@@ -262,6 +283,7 @@
       dom.personaPopover,
       dom.samplingPopover,
       dom.modelSwitcherPopover,
+      dom.mcpPopover,
     ];
     popovers.forEach((pop) => {
       if (pop && pop !== except) {
@@ -883,6 +905,49 @@
     }
   }
 
+  function buildThinkingAccordion(thinkingText, durationMs) {
+    const clean = String(thinkingText || "").trim();
+    if (!clean) {
+      return null;
+    }
+    const details = document.createElement("details");
+    details.className = "thinking-accordion";
+
+    const summary = document.createElement("summary");
+    const secs = Number(durationMs || 0) > 0 ? (Number(durationMs) / 1000).toFixed(1) : "0.0";
+    summary.textContent = "Thought for " + secs + "s";
+    details.appendChild(summary);
+
+    const body = document.createElement("pre");
+    body.className = "thinking-accordion-body";
+    body.textContent = clean;
+    details.appendChild(body);
+    return details;
+  }
+
+  function buildTelemetryFooter(meta) {
+    if (!meta) {
+      return null;
+    }
+    const parts = [];
+    if (typeof meta.tokens_per_sec === "number" && meta.tokens_per_sec > 0) {
+      parts.push(meta.tokens_per_sec.toFixed(1) + " tok/s");
+    }
+    if (typeof meta.ttft_ms === "number" && meta.ttft_ms > 0) {
+      parts.push((meta.ttft_ms / 1000).toFixed(1) + "s TTFT");
+    }
+    if (meta.compute_mode) {
+      parts.push(String(meta.compute_mode));
+    }
+    if (!parts.length) {
+      return null;
+    }
+    const footer = document.createElement("div");
+    footer.className = "reply-telemetry";
+    footer.textContent = parts.join(" · ");
+    return footer;
+  }
+
   function buildTraceBlock(meta) {
     if (!meta) {
       return null;
@@ -890,9 +955,7 @@
     const route = Array.isArray(meta.route) ? meta.route : [];
     const provider = meta.provider || "";
     const latency = typeof meta.latency_ms === "number" ? meta.latency_ms : null;
-    const thinking =
-      state.thinkingEnabled && typeof meta.thinking === "string" ? meta.thinking.trim() : "";
-    if (!route.length && !provider && latency === null && !thinking) {
+    if (!route.length && !provider && latency === null) {
       return null;
     }
 
@@ -907,18 +970,8 @@
     if (latency !== null) {
       parts.push(latency + " ms");
     }
-    if (thinking) {
-      parts.push("reasoning");
-    }
     summary.textContent = "Trace: " + parts.join(" · ");
     details.appendChild(summary);
-
-    if (thinking) {
-      const pre = document.createElement("pre");
-      pre.className = "trace-thinking";
-      pre.textContent = thinking;
-      details.appendChild(pre);
-    }
 
     if (route.length) {
       const list = document.createElement("ol");
@@ -966,11 +1019,21 @@
     }
 
     article.appendChild(header);
+    if (role === "assistant" && state.thinkingMode !== "off" && meta && meta.thinking) {
+      const thinkAcc = buildThinkingAccordion(meta.thinking, meta.thinking_duration_ms);
+      if (thinkAcc) {
+        article.appendChild(thinkAcc);
+      }
+    }
     article.appendChild(body);
 
     const traceBlock = role === "assistant" ? buildTraceBlock(meta) : null;
     if (traceBlock) {
       article.appendChild(traceBlock);
+    }
+    const telemetryFooter = role === "assistant" ? buildTelemetryFooter(meta) : null;
+    if (telemetryFooter) {
+      article.appendChild(telemetryFooter);
     }
 
     dom.chatStream.appendChild(article);
@@ -1287,6 +1350,11 @@
     state.temperature = Number(settings.temperature ?? 0.1);
     state.contextLimit = Number(settings.context_limit ?? 8192);
     state.thinkingEnabled = Boolean(settings.thinking_enabled ?? true);
+    const savedThinkMode = String(settings.thinking_mode || "auto").toLowerCase();
+    state.thinkingMode = state.thinkingEnabled ? savedThinkMode : "off";
+    if (savedThinkMode !== "off") {
+      state.lastActiveThinkingMode = savedThinkMode;
+    }
     state.voiceEnabled = Boolean(settings.voice_enabled ?? false);
 
     if (settings.accent_theme === "light" || settings.accent_theme === "dark") {
@@ -1294,8 +1362,13 @@
     }
     document.body.classList.toggle("compact-mode", Boolean(settings.compact_mode));
 
-    dom.thinkToggleBtn.setAttribute("aria-pressed", String(state.thinkingEnabled));
-    dom.thinkToggleBtn.classList.toggle("is-active", state.thinkingEnabled);
+    const thinkOn = state.thinkingMode !== "off";
+    dom.thinkToggleBtn.setAttribute("aria-pressed", String(thinkOn));
+    dom.thinkToggleBtn.classList.toggle("is-active", thinkOn);
+    if (dom.thinkLevelSelect) {
+      dom.thinkLevelSelect.value = state.lastActiveThinkingMode || "auto";
+      dom.thinkLevelSelect.disabled = !thinkOn;
+    }
     dom.voiceToggleBtn.setAttribute("aria-pressed", String(state.voiceEnabled));
     dom.voiceLabel.textContent = state.voiceEnabled ? "Mic on" : "Mic";
     dom.voiceTabEnableToggle.checked = state.voiceEnabled;
@@ -1600,6 +1673,9 @@
         ollama_base_url: dom.setOllamaUrl.value.trim(),
         search_provider: dom.setSearchProvider.value,
         thinking_enabled: dom.setThinkingEnabled.checked,
+        thinking_mode: dom.setThinkingEnabled.checked
+          ? state.lastActiveThinkingMode || "auto"
+          : "off",
         voice_enabled: dom.setVoiceEnabled.checked,
       },
       false
@@ -1791,8 +1867,13 @@
     appendMessage("user", text);
     const assistantNode = appendMessage("assistant", "Thinking...");
     let accumulated = "";
+    let thinkingNode = null;
     let donePayload = null;
     const effectiveMode = state.persona === "Planner" ? "planner" : state.mode;
+    const effectiveThinkingMode =
+      state.thinkingMode === "off"
+        ? "off"
+        : (dom.thinkLevelSelect && dom.thinkLevelSelect.value) || state.thinkingMode || "auto";
 
     state.abortController = new AbortController();
     setStreaming(true);
@@ -1808,6 +1889,7 @@
           private_chat: state.privateMode,
           web_search: effectiveMode === "online",
           mode: effectiveMode,
+          thinking_mode: effectiveThinkingMode,
         }),
       });
 
@@ -1839,7 +1921,26 @@
 
         for (const block of parts) {
           parseSseBlock(block, (eventName, payload) => {
-            if (eventName === "chunk") {
+            if (eventName === "thinking") {
+              const thinkText =
+                payload && typeof payload === "object"
+                  ? String(payload.text || "")
+                  : String(payload || "");
+              const thinkMs =
+                payload && typeof payload === "object" ? Number(payload.duration_ms || 0) : 0;
+              if (thinkText && effectiveThinkingMode !== "off") {
+                const nextAcc = buildThinkingAccordion(thinkText, thinkMs);
+                if (nextAcc) {
+                  if (thinkingNode) {
+                    assistantNode.article.replaceChild(nextAcc, thinkingNode);
+                  } else {
+                    assistantNode.article.insertBefore(nextAcc, assistantNode.body);
+                  }
+                  thinkingNode = nextAcc;
+                }
+              }
+              scrollToBottom();
+            } else if (eventName === "chunk") {
               accumulated += typeof payload === "string" ? payload : String(payload || "");
               renderSafeMarkdown(assistantNode.body, accumulated);
               scrollToBottom();
@@ -1863,15 +1964,32 @@
 
       if (donePayload) {
         const finalResponse = donePayload.response || accumulated;
+        if (!thinkingNode && effectiveThinkingMode !== "off" && donePayload.thinking) {
+          const fallbackAcc = buildThinkingAccordion(
+            donePayload.thinking,
+            donePayload.thinking_duration_ms
+          );
+          if (fallbackAcc) {
+            assistantNode.article.insertBefore(fallbackAcc, assistantNode.body);
+            thinkingNode = fallbackAcc;
+          }
+        }
         renderSafeMarkdown(assistantNode.body, finalResponse);
         const trace = buildTraceBlock({
           provider: donePayload.provider,
           latency_ms: donePayload.latency_ms,
           route: donePayload.route,
-          thinking: donePayload.thinking || "",
         });
         if (trace) {
           assistantNode.article.appendChild(trace);
+        }
+        const telemetryFooter = buildTelemetryFooter({
+          tokens_per_sec: donePayload.tokens_per_sec,
+          ttft_ms: donePayload.ttft_ms,
+          compute_mode: donePayload.compute_mode,
+        });
+        if (telemetryFooter) {
+          assistantNode.article.appendChild(telemetryFooter);
         }
 
         if (typeof donePayload.tokens_used === "number") {
@@ -2112,6 +2230,12 @@
     if (state.capFilter === "fast" && !caps.fast) {
       return false;
     }
+    if (state.capFilter === "coding" && !caps.coding) {
+      return false;
+    }
+    if (state.capFilter === "reasoning" && !caps.reasoning) {
+      return false;
+    }
     return true;
   }
 
@@ -2155,6 +2279,20 @@
       tag.className = "cap-tag";
       tag.textContent = "V";
       tag.title = "Vision";
+      titleRow.appendChild(tag);
+    }
+    if (caps.coding) {
+      const tag = document.createElement("span");
+      tag.className = "cap-tag";
+      tag.textContent = "Code";
+      tag.title = "Coding";
+      titleRow.appendChild(tag);
+    }
+    if (caps.reasoning) {
+      const tag = document.createElement("span");
+      tag.className = "cap-tag";
+      tag.textContent = "Reason";
+      tag.title = "Reasoning";
       titleRow.appendChild(tag);
     }
     if (caps.cpu_friendly) {
@@ -2670,11 +2808,37 @@
     }
   });
 
+  function syncThinkUi() {
+    const thinkOn = state.thinkingMode !== "off";
+    state.thinkingEnabled = thinkOn;
+    if (dom.thinkToggleBtn) {
+      dom.thinkToggleBtn.setAttribute("aria-pressed", String(thinkOn));
+      dom.thinkToggleBtn.classList.toggle("is-active", thinkOn);
+    }
+    if (dom.thinkLevelSelect) {
+      dom.thinkLevelSelect.disabled = !thinkOn;
+      dom.thinkLevelSelect.value = state.lastActiveThinkingMode || "auto";
+    }
+  }
+
   dom.thinkToggleBtn.addEventListener("click", () => {
-    state.thinkingEnabled = !state.thinkingEnabled;
-    dom.thinkToggleBtn.setAttribute("aria-pressed", String(state.thinkingEnabled));
-    dom.thinkToggleBtn.classList.toggle("is-active", state.thinkingEnabled);
+    if (state.thinkingMode === "off") {
+      state.thinkingMode = state.lastActiveThinkingMode || "auto";
+    } else {
+      state.lastActiveThinkingMode = state.thinkingMode;
+      state.thinkingMode = "off";
+    }
+    syncThinkUi();
   });
+
+  if (dom.thinkLevelSelect) {
+    dom.thinkLevelSelect.addEventListener("change", () => {
+      const level = dom.thinkLevelSelect.value || "auto";
+      state.lastActiveThinkingMode = level;
+      state.thinkingMode = level;
+      syncThinkUi();
+    });
+  }
 
   dom.promptInput.addEventListener("input", resizeTextarea);
   dom.promptInput.addEventListener("keydown", (event) => {
@@ -3210,10 +3374,245 @@
     setInspectorOpen(false, false);
   }
 
+  function renderMcpPopover() {
+    if (!dom.mcpBadgeCount || !dom.mcpPopoverBody) {
+      return;
+    }
+    const servers = Array.isArray(state.mcpServers) ? state.mcpServers : [];
+    const totalTools = servers.reduce(
+      (sum, srv) => sum + Number(srv.tool_count || (Array.isArray(srv.tools) ? srv.tools.length : 0)),
+      0
+    );
+    dom.mcpBadgeCount.textContent = String(totalTools);
+    clearChildren(dom.mcpPopoverBody);
+    if (!servers.length) {
+      const note = document.createElement("div");
+      note.className = "muted-note";
+      note.textContent = "No MCP servers configured.";
+      dom.mcpPopoverBody.appendChild(note);
+      return;
+    }
+    servers.forEach((srv) => {
+      const row = document.createElement("div");
+      row.className = "kv-row";
+      const name = document.createElement("span");
+      name.className = "kv-key";
+      name.textContent = srv.name || srv.id;
+      const meta = document.createElement("span");
+      meta.className = "mono";
+      const count = Number(srv.tool_count || (Array.isArray(srv.tools) ? srv.tools.length : 0));
+      meta.textContent = count + " tools · " + (srv.status || "untested");
+      row.appendChild(name);
+      row.appendChild(meta);
+      dom.mcpPopoverBody.appendChild(row);
+    });
+  }
+
+  function renderMcpServersPanel() {
+    if (!dom.mcpServersList) {
+      return;
+    }
+    clearChildren(dom.mcpServersList);
+    const servers = Array.isArray(state.mcpServers) ? state.mcpServers : [];
+    if (!servers.length) {
+      const empty = document.createElement("div");
+      empty.className = "muted-note";
+      empty.textContent = "No MCP servers added yet.";
+      dom.mcpServersList.appendChild(empty);
+      return;
+    }
+    servers.forEach((srv) => {
+      const row = document.createElement("div");
+      row.className = "mcp-server-row";
+
+      const head = document.createElement("div");
+      head.className = "mcp-server-head";
+
+      const title = document.createElement("strong");
+      title.textContent = srv.name || srv.id;
+      head.appendChild(title);
+
+      const badge = document.createElement("span");
+      badge.className = "meta-pill";
+      badge.textContent = (srv.transport || "stdio").toUpperCase() + " · " + (srv.approval_mode || "ask");
+      head.appendChild(badge);
+
+      const status = document.createElement("span");
+      status.className = "muted-note";
+      status.textContent = (srv.status || "untested") + " (" + Number(srv.tool_count || 0) + " tools)";
+      head.appendChild(status);
+
+      const actions = document.createElement("div");
+      actions.className = "mcp-form-actions";
+
+      const testBtn = document.createElement("button");
+      testBtn.type = "button";
+      testBtn.className = "secondary-btn compact";
+      testBtn.textContent = "Test";
+      testBtn.addEventListener("click", async () => {
+        testBtn.disabled = true;
+        if (dom.mcpStatusNote) {
+          dom.mcpStatusNote.textContent = "Testing " + (srv.name || srv.id) + "...";
+        }
+        try {
+          const resp = await apiJson("/api/mcp/servers/" + encodeURIComponent(srv.id) + "/test", {
+            method: "POST",
+          });
+          if (dom.mcpStatusNote) {
+            dom.mcpStatusNote.textContent =
+              (srv.name || srv.id) + ": " + (resp.ok ? resp.tool_count + " tools found" : resp.error || "failed");
+          }
+          await refreshMcpServers();
+        } catch (err) {
+          if (dom.mcpStatusNote) {
+            dom.mcpStatusNote.textContent = "Test failed: " + err.message;
+          }
+        } finally {
+          testBtn.disabled = false;
+        }
+      });
+
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "secondary-btn compact danger-outline";
+      removeBtn.textContent = "Remove";
+      removeBtn.addEventListener("click", async () => {
+        removeBtn.disabled = true;
+        try {
+          await apiJson("/api/mcp/servers/" + encodeURIComponent(srv.id), { method: "DELETE" });
+          if (dom.mcpStatusNote) {
+            dom.mcpStatusNote.textContent = "Removed " + (srv.name || srv.id) + ".";
+          }
+          await refreshMcpServers();
+        } catch (err) {
+          if (dom.mcpStatusNote) {
+            dom.mcpStatusNote.textContent = "Remove failed: " + err.message;
+          }
+        } finally {
+          removeBtn.disabled = false;
+        }
+      });
+
+      actions.appendChild(testBtn);
+      actions.appendChild(removeBtn);
+      head.appendChild(actions);
+      row.appendChild(head);
+
+      const tools = Array.isArray(srv.tools) ? srv.tools : [];
+      if (tools.length) {
+        const list = document.createElement("div");
+        list.className = "mcp-tools-list";
+        tools.forEach((tool) => {
+          const pill = document.createElement("span");
+          pill.className = "meta-pill";
+          pill.textContent = tool.name || String(tool);
+          if (tool.description) {
+            pill.title = tool.description;
+          }
+          list.appendChild(pill);
+        });
+        row.appendChild(list);
+      }
+
+      dom.mcpServersList.appendChild(row);
+    });
+  }
+
+  async function refreshMcpServers() {
+    try {
+      const data = await apiJson("/api/mcp/servers");
+      state.mcpServers = Array.isArray(data.servers) ? data.servers : [];
+    } catch (_err) {
+      state.mcpServers = [];
+    }
+    renderMcpPopover();
+    renderMcpServersPanel();
+  }
+
+  function syncMcpTransportFields() {
+    const isHttp = dom.mcpServerTransport && dom.mcpServerTransport.value === "http";
+    if (dom.mcpCmdField) {
+      dom.mcpCmdField.hidden = Boolean(isHttp);
+    }
+    if (dom.mcpArgsField) {
+      dom.mcpArgsField.hidden = Boolean(isHttp);
+    }
+    if (dom.mcpUrlField) {
+      dom.mcpUrlField.hidden = !isHttp;
+    }
+  }
+
+  if (dom.mcpBadgeBtn && dom.mcpPopover) {
+    dom.mcpBadgeBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const willOpen = dom.mcpPopover.hidden;
+      closeAllPopovers();
+      dom.mcpPopover.hidden = !willOpen;
+      if (willOpen) {
+        refreshMcpServers();
+      }
+    });
+  }
+
+  if (dom.openMcpSettingsBtn) {
+    dom.openMcpSettingsBtn.addEventListener("click", () => {
+      closeAllPopovers();
+      switchTab("settings");
+      if (typeof switchSettingsSection === "function") {
+        switchSettingsSection("agent");
+      }
+    });
+  }
+
+  if (dom.mcpServerTransport) {
+    dom.mcpServerTransport.addEventListener("change", syncMcpTransportFields);
+    syncMcpTransportFields();
+  }
+
+  if (dom.mcpAddForm) {
+    dom.mcpAddForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const transport = (dom.mcpServerTransport && dom.mcpServerTransport.value) || "stdio";
+      const payload = {
+        name: dom.mcpServerName ? dom.mcpServerName.value.trim() : "",
+        transport,
+        approval_mode: dom.mcpServerApproval ? dom.mcpServerApproval.value : "ask",
+      };
+      if (transport === "stdio") {
+        payload.command = dom.mcpServerCommand ? dom.mcpServerCommand.value.trim() : "";
+        const rawArgs = dom.mcpServerArgs ? dom.mcpServerArgs.value.trim() : "";
+        payload.args = rawArgs ? rawArgs.split(/\s+/) : [];
+      } else {
+        payload.url = dom.mcpServerUrl ? dom.mcpServerUrl.value.trim() : "";
+      }
+      if (dom.mcpStatusNote) {
+        dom.mcpStatusNote.textContent = "Saving MCP server...";
+      }
+      try {
+        await apiJson("/api/mcp/servers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        dom.mcpAddForm.reset();
+        syncMcpTransportFields();
+        if (dom.mcpStatusNote) {
+          dom.mcpStatusNote.textContent = "Saved MCP server.";
+        }
+        await refreshMcpServers();
+      } catch (err) {
+        if (dom.mcpStatusNote) {
+          dom.mcpStatusNote.textContent = "Could not save MCP server: " + err.message;
+        }
+      }
+    });
+  }
+
   refreshStatus();
   refreshVoiceStatus();
   refreshHardware();
   refreshRuntimeStatus();
+  refreshMcpServers();
   refreshSettings().then(() => {
     if (
       state.settingsData &&

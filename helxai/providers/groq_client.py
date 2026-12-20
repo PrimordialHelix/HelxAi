@@ -21,6 +21,7 @@ class GroqClient:
         prompt: str,
         conversation_history: Optional[List[dict]] = None,
         system_prompt: Optional[str] = None,
+        thinking_mode: Optional[str] = None,
     ) -> Tuple[Optional[str], int]:
         """Generate response from Groq API."""
         if not self.api_key:
@@ -39,6 +40,8 @@ class GroqClient:
             "max_tokens": 1000,
             "temperature": 0.7,
         }
+        if thinking_mode in {"low", "medium", "high"}:
+            payload["reasoning_effort"] = thinking_mode
         try:
             response = requests.post(
                 "https://api.groq.com/openai/v1/chat/completions",
@@ -91,10 +94,13 @@ def generate_response(
     prompt: str,
     conversation_history: Optional[List[dict]] = None,
     system_prompt: Optional[str] = None,
+    thinking_mode: Optional[str] = None,
 ) -> Tuple[Optional[str], int]:
     """Generate response from Groq API (legacy function)."""
     client = GroqClient()
-    return client.generate_response(prompt, conversation_history, system_prompt)
+    return client.generate_response(
+        prompt, conversation_history, system_prompt, thinking_mode=thinking_mode
+    )
 
 
 def is_available() -> bool:

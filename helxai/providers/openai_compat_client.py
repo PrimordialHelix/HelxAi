@@ -36,6 +36,7 @@ class OpenAICompatClient:
         model: str | None = None,
         temperature: float = 0.2,
         max_tokens: int = 1024,
+        thinking_mode: str | None = None,
     ) -> str:
         messages: list[dict[str, str]] = []
         if system_prompt:
@@ -53,6 +54,10 @@ class OpenAICompatClient:
             "temperature": float(temperature),
             "max_tokens": int(max_tokens),
         }
+        if thinking_mode in {"low", "medium", "high"}:
+            payload["reasoning_effort"] = thinking_mode
+        elif thinking_mode == "off":
+            payload["enable_thinking"] = False
         url = f"{self.base_url}/chat/completions"
         response = requests.post(url, headers=headers, json=payload, timeout=self.timeout)
         response.raise_for_status()
@@ -96,6 +101,7 @@ class AnthropicClient:
         model: str | None = None,
         temperature: float = 0.2,
         max_tokens: int = 1024,
+        thinking_mode: str | None = None,
     ) -> str:
         headers = {
             "Content-Type": "application/json",
@@ -110,6 +116,9 @@ class AnthropicClient:
         }
         if system_prompt:
             payload["system"] = system_prompt
+        budget_map = {"low": 1024, "medium": 4096, "high": 8192}
+        if thinking_mode in budget_map:
+            payload["thinking"] = {"type": "enabled", "budget_tokens": budget_map[thinking_mode]}
 
         response = requests.post(
             self.endpoint_url,

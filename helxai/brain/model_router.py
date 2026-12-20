@@ -251,11 +251,25 @@ class ModelRouter:
                         attempt,
                         self.max_attempts,
                     )
-                    response, tokens_used = provider_module.generate_response(
-                        prompt=prompt,
-                        conversation_history=conversation_history,
-                        system_prompt=system_prompt,
-                    )
+                    gen_fn = provider_module.generate_response
+                    import inspect
+
+                    params = inspect.signature(gen_fn).parameters
+                    if "thinking_mode" in params:
+                        from helxai.providers import offline_model as _om
+
+                        response, tokens_used = gen_fn(
+                            prompt=prompt,
+                            conversation_history=conversation_history,
+                            system_prompt=system_prompt,
+                            thinking_mode=_om.get_active_thinking_mode(),
+                        )
+                    else:
+                        response, tokens_used = gen_fn(
+                            prompt=prompt,
+                            conversation_history=conversation_history,
+                            system_prompt=system_prompt,
+                        )
                     latency_ms = round((time.perf_counter() - started) * 1000, 2)
 
                     if (

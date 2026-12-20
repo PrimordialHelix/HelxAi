@@ -21,12 +21,14 @@ def test_recommend_model_id_scales_with_ram():
 
 
 def test_curated_catalog_covers_tiers_and_capabilities():
-    assert 10 <= len(MODEL_CATALOG) <= 16
+    assert len(MODEL_CATALOG) == 20
     tiers = {entry["tier"] for entry in MODEL_CATALOG.values()}
     assert {"tiny", "small", "medium", "big"}.issubset(tiers)
     for entry in MODEL_CATALOG.values():
         caps = entry["capabilities"]
-        assert {"tools", "vision", "fast", "cpu_friendly"}.issubset(caps.keys())
+        assert {"tools", "vision", "fast", "coding", "reasoning", "cpu_friendly"}.issubset(
+            caps.keys()
+        )
         assert entry["context_window"] >= 8192
         assert entry["size_gb"] > 0
 

@@ -7,12 +7,51 @@ import requests
 
 _THINK_BLOCK_RE = re.compile(r"<think>([\s\S]*?)</think>", re.IGNORECASE)
 _LAST_THINKING = ""
+_LAST_THINKING_DURATION_MS = 0.0
+_ACTIVE_THINKING_MODE = "auto"
+
+THINKING_MODES = ("off", "auto", "low", "medium", "high")
+THINKING_BUDGET_MAP = {
+    "off": 0,
+    "auto": -1,
+    "low": 1024,
+    "medium": 4096,
+    "high": 8192,
+}
 
 LFM_DEFAULT_SAMPLING = {
     "temperature": 0.1,
     "top_k": 50,
     "repeat_penalty": 1.1,
 }
+
+
+def normalize_thinking_mode(mode: Optional[str]) -> str:
+    raw = str(mode or "auto").strip().lower()
+    if raw in THINKING_MODES:
+        return raw
+    return "auto"
+
+
+def build_thinking_payload_fields(mode: Optional[str]) -> dict:
+    normalized = normalize_thinking_mode(mode)
+    if normalized == "off":
+        return {
+            "enable_thinking": False,
+            "reasoning_effort": "none",
+            "thinking_budget": 0,
+        }
+    if normalized == "auto":
+        return {
+            "enable_thinking": True,
+            "reasoning_effort": "medium",
+            "thinking_budget": -1,
+        }
+    return {
+        "enable_thinking": True,
+        "reasoning_effort": normalized,
+        "thinking_budget": THINKING_BUDGET_MAP[normalized],
+    }
 
 
 def extract_thinking(text: Optional[str]) -> Tuple[str, str]:
@@ -38,14 +77,30 @@ def get_last_thinking() -> str:
     return _LAST_THINKING
 
 
+def get_last_thinking_duration_ms() -> float:
+    return _LAST_THINKING_DURATION_MS
+
+
+def set_active_thinking_mode(mode: Optional[str]) -> str:
+    global _ACTIVE_THINKING_MODE
+    _ACTIVE_THINKING_MODE = normalize_thinking_mode(mode)
+    return _ACTIVE_THINKING_MODE
+
+
+def get_active_thinking_mode() -> str:
+    return _ACTIVE_THINKING_MODE
+
+
 def clear_last_thinking() -> None:
-    global _LAST_THINKING
+    global _LAST_THINKING, _LAST_THINKING_DURATION_MS
     _LAST_THINKING = ""
+    _LAST_THINKING_DURATION_MS = 0.0
 
 
-def _set_last_thinking(thinking: str) -> None:
-    global _LAST_THINKING
+def _set_last_thinking(thinking: str, duration_ms: float = 0.0) -> None:
+    global _LAST_THINKING, _LAST_THINKING_DURATION_MS
     _LAST_THINKING = thinking
+    _LAST_THINKING_DURATION_MS = max(0.0, round(float(duration_ms), 1))
 
 
 def _local_openai_base_url() -> str:
@@ -224,8 +279,12 @@ def _generate_local_openai(
     base_url: str,
     prompt: str,
     messages: List[dict],
+    thinking_mode: Optional[str] = None,
 ) -> Tuple[Optional[str], int]:
+    import time as _time
+
     model_name = os.getenv("LOCAL_LLM_MODEL", "").strip() or "local-model"
+    effective_thinking = normalize_thinking_mode(thinking_mode or _ACTIVE_THINKING_MODE)
     payload = {
         "model": model_name,
         "messages": messages,
@@ -233,17 +292,26 @@ def _generate_local_openai(
         "temperature": LFM_DEFAULT_SAMPLING["temperature"],
         "top_k": LFM_DEFAULT_SAMPLING["top_k"],
         "repeat_penalty": LFM_DEFAULT_SAMPLING["repeat_penalty"],
+        **build_thinking_payload_fields(effective_thinking),
     }
+    started = _time.perf_counter()
     try:
         response = requests.post(f"{base_url}/chat/completions", json=payload, timeout=30)
         response.raise_for_status()
+        elapsed_ms = (_time.perf_counter() - started) * 1000.0
         data = response.json()
         choices = data.get("choices") or []
         raw_content = ""
+        reasoning_field = ""
         if choices and isinstance(choices[0], dict):
-            raw_content = str((choices[0].get("message") or {}).get("content", "")).strip()
+            msg = choices[0].get("message") or {}
+            raw_content = str(msg.get("content", "")).strip()
+            reasoning_field = str(msg.get("reasoning_content", "")).strip()
         clean_text, thinking = extract_thinking(raw_content)
-        _set_last_thinking(thinking)
+        combined_thinking = reasoning_field if (reasoning_field and not thinking) else thinking
+        if effective_thinking == "off":
+            combined_thinking = ""
+        _set_last_thinking(combined_thinking, elapsed_ms if combined_thinking else 0.0)
         usage = data.get("usage") or {}
         tokens_used = int(usage.get("total_tokens") or (len(prompt.split()) + len(clean_text.split()) + 50))
         return clean_text, tokens_used
@@ -256,13 +324,15 @@ def generate_response(
     prompt: str,
     conversation_history: Optional[List[dict]] = None,
     system_prompt: Optional[str] = None,
+    thinking_mode: Optional[str] = None,
 ) -> Tuple[Optional[str], int]:
     clear_last_thinking()
+    effective_thinking = normalize_thinking_mode(thinking_mode or _ACTIVE_THINKING_MODE)
     messages = _build_messages(prompt, conversation_history=conversation_history, system_prompt=system_prompt)
 
     local_base = _local_openai_base_url()
     if local_base:
-        return _generate_local_openai(local_base, prompt, messages)
+        return _generate_local_openai(local_base, prompt, messages, thinking_mode=effective_thinking)
 
     ollama_chat_url = _chat_url()
     ollama_generate_url = _generate_url()
@@ -281,6 +351,7 @@ def generate_response(
         "messages": messages,
         "stream": False,
         "options": dict(LFM_DEFAULT_SAMPLING),
+        "think": effective_thinking != "off",
     }
     try:
         try:

@@ -8,6 +8,7 @@ from helxai.core.config import load_user_settings, save_user_settings
 from helxai.core.hardware import get_hardware_profile
 from helxai.features.benchmark import BenchmarkRunner
 from helxai.features.coding_agent import CodeWorkspace, extract_proposed_edits
+from helxai.features.mcp import McpClient, McpError, McpServerStore
 from helxai.features.remote import RemotePairingManager
 from helxai.features.speech.speech_to_text import transcribe_speech
 from helxai.features.speech.text_to_speech import speak_text
@@ -25,6 +26,7 @@ class ServerRoutesMixin:
     remote_auth_manager = None
     provider_registry_instance = None
     local_runtime_instance = None
+    mcp_store_instance = None
 
     @classmethod
     def _get_code_workspace(cls):
@@ -55,6 +57,12 @@ class ServerRoutesMixin:
         if cls.local_runtime_instance is not None:
             return cls.local_runtime_instance
         return get_local_runtime_manager()
+
+    @classmethod
+    def _get_mcp_store(cls):
+        if cls.mcp_store_instance is None:
+            cls.mcp_store_instance = McpServerStore()
+        return cls.mcp_store_instance
 
     def _enforce_remote_auth(self, path):
         remote_mgr = getattr(self, "remote_auth_manager", None)
@@ -247,6 +255,16 @@ class ServerRoutesMixin:
             self._send_json(self._get_local_runtime().get_status())
             return
 
+        if parsed_path.path == "/api/mcp/servers":
+            servers = self._get_mcp_store().list_servers()
+            total_tools = sum(
+                int(s.get("tool_count") or len(s.get("tools") or []))
+                for s in servers
+                if s.get("enabled", True)
+            )
+            self._send_json({"servers": servers, "total_tools": total_tools})
+            return
+
         if parsed_path.path == "/api/models":
             payload = self._get_model_manager().get_status()
             payload["has_hosted_provider"] = self._get_provider_registry().has_any_hosted_key()
@@ -375,6 +393,14 @@ class ServerRoutesMixin:
                 requested_private = bool(data.get("private_chat", False))
                 web_search = bool(data.get("web_search", False))
                 mode = data.get("mode", "normal")
+                thinking_mode = data.get("thinking_mode")
+                if thinking_mode is not None and (
+                    not isinstance(thinking_mode, str)
+                    or thinking_mode.strip().lower() not in {"off", "auto", "low", "medium", "high"}
+                ):
+                    raise ValueError(
+                        "thinking_mode must be 'off', 'auto', 'low', 'medium', or 'high'"
+                    )
 
                 logging.info(
                     "chat_post_received conv=%s message_length=%s",
@@ -388,6 +414,7 @@ class ServerRoutesMixin:
                     private_mode=requested_private,
                     web_search=web_search,
                     mode=mode,
+                    thinking_mode=thinking_mode,
                 )
 
                 if "error" in result:
@@ -419,6 +446,14 @@ class ServerRoutesMixin:
                 requested_private = bool(data.get("private_chat", False))
                 web_search = bool(data.get("web_search", False))
                 mode = data.get("mode", "normal")
+                thinking_mode = data.get("thinking_mode")
+                if thinking_mode is not None and (
+                    not isinstance(thinking_mode, str)
+                    or thinking_mode.strip().lower() not in {"off", "auto", "low", "medium", "high"}
+                ):
+                    raise ValueError(
+                        "thinking_mode must be 'off', 'auto', 'low', 'medium', or 'high'"
+                    )
 
                 logging.info(
                     "chat_stream_received conv=%s message_length=%s",
@@ -433,6 +468,7 @@ class ServerRoutesMixin:
                     web_search=web_search,
                     stream=True,
                     mode=mode,
+                    thinking_mode=thinking_mode,
                 )
 
                 if "error" in result:
@@ -441,6 +477,17 @@ class ServerRoutesMixin:
 
                 if not self._write_sse_event("status", {"message": "Streaming response..."}):
                     return
+                thinking_text = str(result.get("thinking") or "").strip()
+                if thinking_text and result.get("thinking_mode") != "off":
+                    if not self._write_sse_event(
+                        "thinking",
+                        {
+                            "text": thinking_text,
+                            "duration_ms": float(result.get("thinking_duration_ms") or 0.0),
+                            "mode": result.get("thinking_mode", "auto"),
+                        },
+                    ):
+                        return
                 response_text = result["response"]
                 chunk_size = 32
                 for index in range(0, len(response_text), chunk_size):
@@ -845,6 +892,94 @@ class ServerRoutesMixin:
             self._send_json({"query": query, "matched": True, **result})
             return
 
+        if parsed_path.path == "/api/mcp/servers":
+            try:
+                data = self._read_json_body()
+                server = self._get_mcp_store().upsert_server(data)
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            self._send_json({"server": server}, status=201)
+            return
+
+        if (
+            len(path_parts) == 5
+            and path_parts[:3] == ["api", "mcp", "servers"]
+            and path_parts[4] == "test"
+        ):
+            server_id = path_parts[3]
+            store = self._get_mcp_store()
+            try:
+                server = store.get_server(server_id)
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            if not server:
+                self._send_json({"error": "MCP server not found"}, status=404)
+                return
+            client = McpClient(server)
+            try:
+                info = client.test_connection()
+                store.update_cache(server_id, status="connected", tools=info.get("tools", []))
+            except (McpError, ValueError) as error:
+                store.update_cache(server_id, status="error")
+                self._send_json({"error": str(error), "status": "error"}, status=502)
+                return
+            finally:
+                client.close()
+            self._send_json({"server_id": server_id, **info})
+            return
+
+        if (
+            len(path_parts) == 5
+            and path_parts[:3] == ["api", "mcp", "servers"]
+            and path_parts[4] == "call"
+        ):
+            server_id = path_parts[3]
+            store = self._get_mcp_store()
+            try:
+                data = self._read_json_body()
+                server = store.get_server(server_id)
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            if not server:
+                self._send_json({"error": "MCP server not found"}, status=404)
+                return
+            if not server.get("enabled", True):
+                self._send_json({"error": "MCP server is disabled"}, status=409)
+                return
+            tool_name = str(data.get("tool") or data.get("name") or "").strip()
+            if not tool_name:
+                self._send_json({"error": "tool name is required"}, status=400)
+                return
+            arguments = data.get("arguments", {})
+            if not isinstance(arguments, dict):
+                self._send_json({"error": "arguments must be a JSON object"}, status=400)
+                return
+            if server.get("approval_mode", "ask") == "ask" and not bool(data.get("approved", False)):
+                self._send_json(
+                    {
+                        "error": "Approval required before running MCP tool",
+                        "approval_required": True,
+                        "server_id": server_id,
+                        "tool": tool_name,
+                    },
+                    status=409,
+                )
+                return
+            client = McpClient(server)
+            try:
+                client.initialize()
+                result = client.call_tool(tool_name, arguments)
+            except (McpError, ValueError) as error:
+                self._send_json({"error": str(error)}, status=502)
+                return
+            finally:
+                client.close()
+            self._send_json({"server_id": server_id, "tool": tool_name, "result": result})
+            return
+
         if (
             len(path_parts) == 4
             and path_parts[:2] == ["api", "conversations"]
@@ -890,6 +1025,18 @@ class ServerRoutesMixin:
                     "api_keys": registry.get_masked_secrets(),
                 }
             )
+            return
+
+        if len(path_parts) == 4 and path_parts[:3] == ["api", "mcp", "servers"]:
+            try:
+                deleted = self._get_mcp_store().delete_server(path_parts[3])
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            if not deleted:
+                self._send_json({"error": "MCP server not found"}, status=404)
+                return
+            self._send_json({"status": "deleted", "id": path_parts[3]})
             return
 
         if len(path_parts) == 3 and path_parts[:2] == ["api", "conversations"]:

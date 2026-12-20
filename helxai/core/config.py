@@ -148,6 +148,7 @@ DEFAULT_USER_SETTINGS: Dict[str, object] = {
     "repeat_penalty": 1.1,
     "context_limit": 8192,
     "thinking_enabled": True,
+    "thinking_mode": "auto",
     "preferred_backend": "auto",
     "local_llm_base_url": "",
     "ollama_base_url": OLLAMA_URL,
@@ -210,6 +211,10 @@ def _coerce_setting_value(key: str, value: object) -> object:
         if isinstance(value, bool) or not isinstance(value, int):
             raise ValueError("context_limit must be an integer")
         return max(512, min(262144, int(value)))
+    if key == "thinking_mode":
+        if not isinstance(value, str) or value.strip().lower() not in {"off", "auto", "low", "medium", "high"}:
+            raise ValueError("thinking_mode must be 'off', 'auto', 'low', 'medium', or 'high'")
+        return value.strip().lower()
     if key == "gpu_mode":
         if not isinstance(value, str) or value.strip().lower() not in {"auto", "gpu", "cpu"}:
             raise ValueError("gpu_mode must be 'auto', 'gpu', or 'cpu'")
