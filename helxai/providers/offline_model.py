@@ -49,6 +49,15 @@ def _set_last_thinking(thinking: str) -> None:
 
 
 def _local_openai_base_url() -> str:
+    try:
+        from helxai.providers.local_runtime import get_local_runtime_manager
+
+        manager = get_local_runtime_manager()
+        if manager.running and manager.base_url:
+            manager.touch_activity()
+            return manager.base_url.rstrip("/")
+    except Exception:
+        pass
     return os.getenv("LOCAL_LLM_BASE_URL", "").strip().rstrip("/")
 
 

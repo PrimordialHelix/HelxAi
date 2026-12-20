@@ -668,8 +668,31 @@
             </div>
 
             <div class="settings-card">
-              <h2 class="settings-card-title">Hardware</h2>
+              <h2 class="settings-card-title">Hardware &amp; Compute</h2>
               <div class="mono settings-readout" id="settingsHardwareReadout">Detecting hardware...</div>
+              <div class="mono settings-readout" id="settingsRuntimeReadout">Checking local llama-server runtime...</div>
+              <div class="form-grid">
+                <label class="form-field">
+                  <span>GPU Mode</span>
+                  <select id="setGpuMode">
+                    <option value="auto">Auto</option>
+                    <option value="gpu">GPU (Full offload)</option>
+                    <option value="cpu">CPU only</option>
+                  </select>
+                </label>
+                <label class="form-field">
+                  <span>CPU Threads (0 = Auto)</span>
+                  <input type="number" id="setCpuThreads" min="0" max="128" step="1" value="0">
+                </label>
+                <label class="form-field">
+                  <span>Context Size (0 = Auto)</span>
+                  <input type="number" id="setCtxSize" min="0" max="262144" step="512" value="0">
+                </label>
+                <label class="form-field">
+                  <span>Idle Auto-Unload (min, 0 = Off)</span>
+                  <input type="number" id="setIdleUnloadMinutes" min="0" max="240" step="1" value="10">
+                </label>
+              </div>
               <div class="inline-actions">
                 <button class="ghost-btn" id="redetectHwBtn" type="button">Re-detect hardware</button>
               </div>

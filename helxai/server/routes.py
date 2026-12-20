@@ -12,6 +12,7 @@ from helxai.features.remote import RemotePairingManager
 from helxai.features.speech.speech_to_text import transcribe_speech
 from helxai.features.speech.text_to_speech import speak_text
 from helxai.features.tools.google_search import search_google
+from helxai.providers.local_runtime import get_local_runtime_manager
 from helxai.providers.registry import ProviderRegistry
 
 
@@ -23,6 +24,7 @@ class ServerRoutesMixin:
     remote_manager_instance = None
     remote_auth_manager = None
     provider_registry_instance = None
+    local_runtime_instance = None
 
     @classmethod
     def _get_code_workspace(cls):
@@ -47,6 +49,12 @@ class ServerRoutesMixin:
         if cls.provider_registry_instance is None:
             cls.provider_registry_instance = ProviderRegistry()
         return cls.provider_registry_instance
+
+    @classmethod
+    def _get_local_runtime(cls):
+        if cls.local_runtime_instance is not None:
+            return cls.local_runtime_instance
+        return get_local_runtime_manager()
 
     def _enforce_remote_auth(self, path):
         remote_mgr = getattr(self, "remote_auth_manager", None)
@@ -235,9 +243,14 @@ class ServerRoutesMixin:
             self._send_json({"providers": self._get_provider_registry().list_providers()})
             return
 
+        if parsed_path.path == "/api/runtime/status":
+            self._send_json(self._get_local_runtime().get_status())
+            return
+
         if parsed_path.path == "/api/models":
             payload = self._get_model_manager().get_status()
             payload["has_hosted_provider"] = self._get_provider_registry().has_any_hosted_key()
+            payload["runtime"] = self._get_local_runtime().get_status()
             self._send_json(payload)
             return
 
@@ -539,15 +552,33 @@ class ServerRoutesMixin:
             try:
                 data = self._read_json_body()
                 model_id = data.get("model_id")
-                status = self._get_model_manager().select_model(model_id)
+                manager = self._get_model_manager()
+                status = manager.select_model(model_id)
             except ValueError as error:
                 self._send_json({"error": str(error)}, status=400)
                 return
+            runtime = self._get_local_runtime()
+            user_settings = load_user_settings().get("settings", {})
+            auto_start = bool(user_settings.get("auto_start_runtime", True))
+            runtime_status = runtime.get_status()
+            if auto_start and runtime_status.get("binary_found"):
+                try:
+                    runtime_status = runtime.start(
+                        manager.model_path(model_id),
+                        settings=user_settings,
+                        allowed_dir=manager.models_dir,
+                    )
+                except (ValueError, FileNotFoundError, RuntimeError, OSError) as error:
+                    status["runtime_error"] = str(error)
+                    runtime_status = runtime.get_status()
+            status["runtime"] = runtime_status
             self._send_json(status)
             return
 
         if parsed_path.path == "/api/models/unload":
+            runtime_status = self._get_local_runtime().unload()
             status = self._get_model_manager().unload_model()
+            status["runtime"] = runtime_status
             self._send_json(status)
             return
 

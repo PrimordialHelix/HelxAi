@@ -17,6 +17,7 @@ from helxai.core.config import PROJECT_DIR, UI_DIR
 from helxai.core.usage import UsageTracker
 from helxai.features.models import ModelManager
 from helxai.providers import offline_model
+from helxai.providers.local_runtime import shutdown_local_runtime
 from helxai.server.helpers import ServerHelpersMixin
 from helxai.server.routes import ServerRoutesMixin
 from helxai.storage.memory.conversation_store import ConversationStore
@@ -372,6 +373,7 @@ def run_server(port=8080, host=None):
         httpd.serve_forever()
     except KeyboardInterrupt:
         print("\nStopping server...")
+        shutdown_local_runtime()
         httpd.shutdown()
         httpd.server_close()
         print("Server stopped")

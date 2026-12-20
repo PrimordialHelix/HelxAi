@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from helxai.core.config import get_writable_data_dir, is_frozen
+from helxai.providers.local_runtime import shutdown_local_runtime
 from helxai.server.app import DEFAULT_HOST, HelxHTTPServer, resolve_bind_host
 
 WINDOW_TITLE = "HelxAI Studio"
@@ -71,11 +72,14 @@ def stop_background_server(
     thread: Optional[threading.Thread] = None,
     timeout: float = 5.0,
 ) -> None:
-    """Stop the background HTTP server and release its socket."""
+    """Stop the background HTTP server, unload local runtime, and release its socket."""
     try:
-        server.shutdown()
+        shutdown_local_runtime()
     finally:
-        server.server_close()
+        try:
+            server.shutdown()
+        finally:
+            server.server_close()
     if thread is not None and thread.is_alive():
         thread.join(timeout=timeout)
 

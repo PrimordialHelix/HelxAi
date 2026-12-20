@@ -156,6 +156,11 @@ DEFAULT_USER_SETTINGS: Dict[str, object] = {
     "compact_mode": False,
     "voice_enabled": True,
     "default_private": False,
+    "gpu_mode": "auto",
+    "cpu_threads": 0,
+    "ctx_size": 0,
+    "idle_unload_minutes": 10,
+    "auto_start_runtime": True,
 }
 
 _SEARCH_KEY_ENV_MAP: Dict[str, tuple[str, ...]] = {
@@ -205,7 +210,31 @@ def _coerce_setting_value(key: str, value: object) -> object:
         if isinstance(value, bool) or not isinstance(value, int):
             raise ValueError("context_limit must be an integer")
         return max(512, min(262144, int(value)))
-    if key in {"thinking_enabled", "compact_mode", "voice_enabled", "default_private"}:
+    if key == "gpu_mode":
+        if not isinstance(value, str) or value.strip().lower() not in {"auto", "gpu", "cpu"}:
+            raise ValueError("gpu_mode must be 'auto', 'gpu', or 'cpu'")
+        return value.strip().lower()
+    if key == "cpu_threads":
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("cpu_threads must be an integer")
+        return max(0, min(128, int(value)))
+    if key == "ctx_size":
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("ctx_size must be an integer")
+        if value == 0:
+            return 0
+        return max(512, min(262144, int(value)))
+    if key == "idle_unload_minutes":
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("idle_unload_minutes must be an integer")
+        return max(0, min(240, int(value)))
+    if key in {
+        "thinking_enabled",
+        "compact_mode",
+        "voice_enabled",
+        "default_private",
+        "auto_start_runtime",
+    }:
         if not isinstance(value, bool):
             raise ValueError(f"{key} must be a boolean")
         return value

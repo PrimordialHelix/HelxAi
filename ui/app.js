@@ -227,6 +227,11 @@
     setRepeatPenalty: document.getElementById("setRepeatPenalty"),
     setContextLimit: document.getElementById("setContextLimit"),
     settingsHardwareReadout: document.getElementById("settingsHardwareReadout"),
+    settingsRuntimeReadout: document.getElementById("settingsRuntimeReadout"),
+    setGpuMode: document.getElementById("setGpuMode"),
+    setCpuThreads: document.getElementById("setCpuThreads"),
+    setCtxSize: document.getElementById("setCtxSize"),
+    setIdleUnloadMinutes: document.getElementById("setIdleUnloadMinutes"),
     redetectHwBtn: document.getElementById("redetectHwBtn"),
     setDefaultPrivate: document.getElementById("setDefaultPrivate"),
     exportBackupBtn: document.getElementById("exportBackupBtn"),
@@ -1301,6 +1306,18 @@
     dom.setTopK.value = String(settings.top_k ?? 50);
     dom.setRepeatPenalty.value = String(settings.repeat_penalty ?? 1.1);
     dom.setContextLimit.value = String(state.contextLimit);
+    if (dom.setGpuMode) {
+      dom.setGpuMode.value = settings.gpu_mode || "auto";
+    }
+    if (dom.setCpuThreads) {
+      dom.setCpuThreads.value = String(settings.cpu_threads ?? 0);
+    }
+    if (dom.setCtxSize) {
+      dom.setCtxSize.value = String(settings.ctx_size ?? 0);
+    }
+    if (dom.setIdleUnloadMinutes) {
+      dom.setIdleUnloadMinutes.value = String(settings.idle_unload_minutes ?? 10);
+    }
     dom.setDefaultPrivate.checked = Boolean(settings.default_private);
     dom.setPreferredBackend.value = settings.preferred_backend || "auto";
     dom.setLocalLlmUrl.value = settings.local_llm_base_url || "";
@@ -1571,6 +1588,12 @@
         top_k: parseInt(dom.setTopK.value, 10),
         repeat_penalty: Number(dom.setRepeatPenalty.value),
         context_limit: parseInt(dom.setContextLimit.value, 10),
+        gpu_mode: dom.setGpuMode ? dom.setGpuMode.value : "auto",
+        cpu_threads: dom.setCpuThreads ? parseInt(dom.setCpuThreads.value, 10) || 0 : 0,
+        ctx_size: dom.setCtxSize ? parseInt(dom.setCtxSize.value, 10) || 0 : 0,
+        idle_unload_minutes: dom.setIdleUnloadMinutes
+          ? parseInt(dom.setIdleUnloadMinutes.value, 10) || 0
+          : 10,
         default_private: dom.setDefaultPrivate.checked,
         preferred_backend: dom.setPreferredBackend.value,
         local_llm_base_url: dom.setLocalLlmUrl.value.trim(),
@@ -1957,13 +1980,49 @@
     }
   }
 
+  async function refreshRuntimeStatus() {
+    if (!dom.settingsRuntimeReadout) {
+      return;
+    }
+    try {
+      const rt = await apiJson("/api/runtime/status");
+      if (!rt.binary_found) {
+        dom.settingsRuntimeReadout.textContent =
+          "Local runtime: llama-server not installed. Install with: winget install llama.cpp";
+        return;
+      }
+      if (rt.running) {
+        const flags = rt.flags || {};
+        dom.settingsRuntimeReadout.textContent =
+          "Local runtime: running (" +
+          (rt.active_model_name || "model") +
+          ") · GPU layers: " +
+          String(flags.gpu_layers ?? 0) +
+          " · Threads: " +
+          String(flags.threads ?? 0) +
+          " · Ctx: " +
+          String(flags.ctx_size ?? 0) +
+          " · Idle unload: " +
+          String(rt.idle_unload_minutes ?? 10) +
+          "m";
+      } else {
+        dom.settingsRuntimeReadout.textContent =
+          "Local runtime: ready (idle) · llama-server detected · Idle unload: " +
+          String(rt.idle_unload_minutes ?? 10) +
+          "m";
+      }
+    } catch (_err) {
+      dom.settingsRuntimeReadout.textContent = "Local runtime status unavailable.";
+    }
+  }
+
   async function unloadLocalModel() {
     hideError();
     try {
       const updated = await apiJson("/api/models/unload", { method: "POST" });
       renderModelsUi(updated);
       closeAllPopovers();
-      await refreshStatus();
+      await Promise.allSettled([refreshStatus(), refreshRuntimeStatus()]);
     } catch (err) {
       showError("Could not unload model: " + err.message);
     }
@@ -3154,6 +3213,7 @@
   refreshStatus();
   refreshVoiceStatus();
   refreshHardware();
+  refreshRuntimeStatus();
   refreshSettings().then(() => {
     if (
       state.settingsData &&

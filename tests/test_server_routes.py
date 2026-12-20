@@ -417,6 +417,7 @@ def test_ui_assets_have_zero_innerhtml_sinks_and_valid_api_routes(route_server):
         "/api/settings",
         "/api/settings/api-keys",
         "/api/providers",
+        "/api/runtime/status",
         "/api/models",
         "/api/models/search",
         "/api/models/download",
