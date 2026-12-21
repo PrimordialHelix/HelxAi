@@ -207,12 +207,12 @@ def test_mcp_routes_crud_and_ask_approval(tmp_path, monkeypatch):
     import urllib.request
     from http.server import ThreadingHTTPServer
 
-    from helxai.server.routes import HelxAIRequestHandler
+    from helxai.server.app import HelxHTTPRequestHandler
 
     store = McpServerStore(path=tmp_path / "mcp_servers.json")
-    monkeypatch.setattr(HelxAIRequestHandler, "_get_mcp_store", staticmethod(lambda: store))
+    monkeypatch.setattr(HelxHTTPRequestHandler, "_get_mcp_store", staticmethod(lambda: store))
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), HelxAIRequestHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), HelxHTTPRequestHandler)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

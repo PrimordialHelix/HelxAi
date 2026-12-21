@@ -6,7 +6,7 @@ from http.server import ThreadingHTTPServer
 from helxai.core.config import DEFAULT_USER_SETTINGS, _coerce_setting_value
 from helxai.providers import offline_model
 from helxai.server import app as server_app
-from helxai.server.routes import HelxAIRequestHandler
+from helxai.server.app import HelxHTTPRequestHandler
 
 
 def test_thinking_mode_setting_validation():
@@ -63,8 +63,8 @@ def test_chat_stream_emits_separate_thinking_and_telemetry_events(monkeypatch):
             "session_id": session_id or "test-session",
         }
 
-    monkeypatch.setattr("helxai.server.routes.handle_chat", _fake_handle_chat)
-    server = ThreadingHTTPServer(("127.0.0.1", 0), HelxAIRequestHandler)
+    monkeypatch.setattr(HelxHTTPRequestHandler, "handle_chat", staticmethod(_fake_handle_chat))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), HelxHTTPRequestHandler)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
