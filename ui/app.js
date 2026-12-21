@@ -3437,13 +3437,59 @@
       badge.textContent = (srv.transport || "stdio").toUpperCase() + " · " + (srv.approval_mode || "ask");
       head.appendChild(badge);
 
+      const isEnabled = srv.enabled !== false;
       const status = document.createElement("span");
       status.className = "muted-note";
-      status.textContent = (srv.status || "untested") + " (" + Number(srv.tool_count || 0) + " tools)";
+      status.textContent =
+        (isEnabled ? srv.status || "untested" : "disabled") +
+        " (" +
+        Number(srv.tool_count || 0) +
+        " tools)";
       head.appendChild(status);
 
       const actions = document.createElement("div");
       actions.className = "mcp-form-actions";
+
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = "secondary-btn compact";
+      toggleBtn.textContent = isEnabled ? "Disable" : "Enable";
+      toggleBtn.addEventListener("click", async () => {
+        toggleBtn.disabled = true;
+        try {
+          const payload = {
+            id: srv.id,
+            name: srv.name || srv.id,
+            transport: srv.transport || "stdio",
+            enabled: !isEnabled,
+            approval_mode: srv.approval_mode || "ask",
+          };
+          if (payload.transport === "http") {
+            payload.url = srv.url || "";
+          } else {
+            payload.command = srv.command || "";
+            payload.args = Array.isArray(srv.args) ? srv.args : [];
+            payload.env = srv.env && typeof srv.env === "object" ? srv.env : {};
+          }
+          await apiJson("/api/mcp/servers", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          if (dom.mcpStatusNote) {
+            dom.mcpStatusNote.textContent =
+              (srv.name || srv.id) + (isEnabled ? " disabled." : " enabled.");
+          }
+          await refreshMcpServers();
+        } catch (err) {
+          if (dom.mcpStatusNote) {
+            dom.mcpStatusNote.textContent = "Update failed: " + err.message;
+          }
+        } finally {
+          toggleBtn.disabled = false;
+        }
+      });
+      actions.appendChild(toggleBtn);
 
       const testBtn = document.createElement("button");
       testBtn.type = "button";

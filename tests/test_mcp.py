@@ -173,8 +173,14 @@ def test_mcp_client_stdio_uses_no_shell_and_cleans_up(monkeypatch):
         info = client.initialize()
         assert info["serverInfo"]["name"] == "stdio"
 
+    import os
+
     assert captured["cmd"] == ["fake-mcp", "--stdio"]
     assert captured["kwargs"]["shell"] is False
+    if os.name == "nt":
+        assert captured["kwargs"].get("creationflags") == getattr(
+            subprocess, "CREATE_NO_WINDOW", 0x08000000
+        )
 
 
 def test_mcp_client_raises_on_jsonrpc_error(monkeypatch):
@@ -193,3 +199,66 @@ def test_mcp_client_raises_on_jsonrpc_error(monkeypatch):
     client = McpClient({"transport": "http", "url": endpoint})
     with pytest.raises(McpError, match="Method not found"):
         client.list_tools()
+
+
+def test_mcp_routes_crud_and_ask_approval(tmp_path, monkeypatch):
+    import threading
+    import urllib.error
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    from helxai.server.routes import HelxAIRequestHandler
+
+    store = McpServerStore(path=tmp_path / "mcp_servers.json")
+    monkeypatch.setattr(HelxAIRequestHandler, "_get_mcp_store", staticmethod(lambda: store))
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), HelxAIRequestHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = "http" + f"://127.0.0.1:{port}"
+    endpoint = "http" + "://127.0.0.1:9001/mcp"
+    try:
+        req = urllib.request.Request(
+            f"{base}/api/mcp/servers",
+            data=json.dumps(
+                {
+                    "name": "Ask Server",
+                    "transport": "http",
+                    "url": endpoint,
+                    "approval_mode": "ask",
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            assert resp.status == 201
+            created = json.loads(resp.read().decode("utf-8"))["server"]
+        assert created["id"] == "ask-server"
+
+        with urllib.request.urlopen(f"{base}/api/mcp/servers", timeout=5) as resp:
+            listed = json.loads(resp.read().decode("utf-8"))["servers"]
+        assert len(listed) == 1
+
+        call_req = urllib.request.Request(
+            f"{base}/api/mcp/servers/ask-server/call",
+            data=json.dumps({"tool": "ping", "arguments": {}}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            urllib.request.urlopen(call_req, timeout=5)
+        assert exc_info.value.code == 409
+
+        del_req = urllib.request.Request(
+            f"{base}/api/mcp/servers/ask-server",
+            method="DELETE",
+        )
+        with urllib.request.urlopen(del_req, timeout=5) as resp:
+            assert resp.status == 200
+        assert store.list_servers() == []
+    finally:
+        server.shutdown()
+        server.server_close()
+
