@@ -3,9 +3,10 @@ import threading
 import urllib.request
 from http.server import ThreadingHTTPServer
 
+import pytest
+
 from helxai.core.config import DEFAULT_USER_SETTINGS, _coerce_setting_value
 from helxai.providers import offline_model
-from helxai.server import app as server_app
 from helxai.server.app import HelxHTTPRequestHandler
 
 
@@ -13,7 +14,8 @@ def test_thinking_mode_setting_validation():
     assert DEFAULT_USER_SETTINGS["thinking_mode"] == "auto"
     for mode in ("off", "auto", "low", "medium", "high"):
         assert _coerce_setting_value("thinking_mode", mode) == mode
-    assert _coerce_setting_value("thinking_mode", "invalid") == "auto"
+    with pytest.raises(ValueError):
+        _coerce_setting_value("thinking_mode", "invalid")
 
 
 def test_build_thinking_payload_fields():
@@ -34,25 +36,18 @@ def test_build_thinking_payload_fields():
 
 
 def test_resolve_compute_mode():
-    assert server_app._resolve_compute_mode("groq") == "Cloud"
-    assert server_app._resolve_compute_mode("openrouter") == "Cloud"
-    assert server_app._resolve_compute_mode("anthropic") == "Cloud"
+    handler = object.__new__(HelxHTTPRequestHandler)
+    assert handler._resolve_compute_mode("groq") == "Cloud"
+    assert handler._resolve_compute_mode("openrouter") == "Cloud"
+    assert handler._resolve_compute_mode("anthropic") == "Cloud"
 
 
 def test_chat_stream_emits_separate_thinking_and_telemetry_events(monkeypatch):
-    def _fake_handle_chat(
-        message,
-        session_id=None,
-        user_id="default",
-        private=False,
-        persona="default",
-        sampling=None,
-        thinking_mode=None,
-    ):
+    def _fake_handle_chat(message, *args, **kwargs):
         return {
             "response": "Final answer.",
             "thinking": "Step one reasoning.",
-            "thinking_mode": thinking_mode or "auto",
+            "thinking_mode": kwargs.get("thinking_mode") or "auto",
             "thinking_duration_ms": 420.0,
             "tokens_out": 2,
             "tokens_per_sec": 45.0,
@@ -60,7 +55,7 @@ def test_chat_stream_emits_separate_thinking_and_telemetry_events(monkeypatch):
             "compute_mode": "CPU",
             "provider": "offline",
             "latency_ms": 460.0,
-            "session_id": session_id or "test-session",
+            "conversation_id": kwargs.get("conversation_id") or "test-session",
         }
 
     monkeypatch.setattr(HelxHTTPRequestHandler, "handle_chat", staticmethod(_fake_handle_chat))

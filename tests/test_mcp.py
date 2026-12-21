@@ -135,16 +135,24 @@ def test_mcp_client_stdio_uses_no_shell_and_cleans_up(monkeypatch):
         def close(self):
             return None
 
+    import queue as _queue
+
     class _FakeStdout:
         def __init__(self):
-            self._lines = []
+            self._queue = _queue.Queue()
 
         def append(self, line):
-            self._lines.append(line)
+            self._queue.put(line)
+
+        def close(self):
+            self._queue.put(None)
 
         def __iter__(self):
-            while self._lines:
-                yield self._lines.pop(0)
+            while True:
+                item = self._queue.get()
+                if item is None:
+                    break
+                yield item
 
     class _FakeProc:
         def __init__(self, cmd, **kwargs):
@@ -160,12 +168,14 @@ def test_mcp_client_stdio_uses_no_shell_and_cleans_up(monkeypatch):
 
         def terminate(self):
             self.terminated = True
+            self.stdout.close()
 
         def wait(self, timeout=None):
             return 0
 
         def kill(self):
             self.terminated = True
+            self.stdout.close()
 
     monkeypatch.setattr(subprocess, "Popen", _FakeProc)
 
