@@ -988,7 +988,22 @@ class ServerRoutesMixin:
             self._handle_rename_conversation(path_parts[2])
             return
 
+        self._drain_request_body()
         self._send_json({"error": "Not Found"}, status=404)
+
+    def _drain_request_body(self, max_bytes: int = 65536) -> None:
+        raw_len = self.headers.get("Content-Length")
+        if not raw_len:
+            return
+        try:
+            length = int(raw_len)
+        except ValueError:
+            return
+        if 0 < length <= max_bytes:
+            try:
+                self.rfile.read(length)
+            except OSError:
+                return
 
     def do_PUT(self):
         parsed_path = urlparse(self.path)
@@ -1004,6 +1019,7 @@ class ServerRoutesMixin:
             self._handle_rename_conversation(path_parts[2])
             return
 
+        self._drain_request_body()
         self._send_json({"error": "Not Found"}, status=404)
 
     def do_DELETE(self):
