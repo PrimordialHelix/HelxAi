@@ -2,10 +2,14 @@
 
 ## 0.2.0
 
-- Consolidated all Python modules under the `helxai/` package with a single `helxai.cli` entrypoint (`helxai` / `python -m helxai.cli`) and flattened frontend assets into `ui/` (`index.html`, `styles.css`, `app.js`)
-- Redesigned the web frontend into a dark-mode local studio interface with collapsible sidebar, conversation search/inline rename/delete, top provider and token status bar, safe DOM markdown and code rendering with copy buttons, SSE streaming with `AbortController` stop control, mode selector (Normal / Planner / Online), and right-side inspector drawer
-- Hardened local server security: default `127.0.0.1` loopback bind with `--host` / `HELX_HOST` opt-in override, strict localhost-only CORS headers, path traversal checks on static assets, clean JSON 400/404 handling across all routes, and `shell=False` list-arg subprocess launch in `helxai/evaluator/core.py`
-- Expanded offline pytest coverage and CI workflow with editable-install verification and static security checks
+- Reorganized the Python package into domain modules (`helxai/core/`, `helxai/brain/`, `helxai/providers/`, `helxai/features/`, `helxai/server/`, `helxai/evaluator/`) with a single `helxai.cli` entrypoint and flattened frontend assets under `ui/`
+- Migrated dependency management and CI to `uv` (`pyproject.toml` `[dependency-groups]` for `dev`, `desktop`, and `optional` groups)
+- Redesigned the web studio UI with a retractable inspector (`Ctrl+I`), `F5`/`Ctrl+R` live refresh, dark and light themes, Cloud API Keys settings, safe DOM markdown rendering (zero `innerHTML` sinks), and SSE streaming with stop control
+- Added an open-source Model Hub with 20 curated GGUF models across `tiny`, `small`, `medium`, and `big` tiers, hardware fit badges, `Coding` and `Reasoning` capability filters, and a silent local `llama-server` auto-launcher with GPU/CPU resource auto-tuning
+- Added multi-level Thinking mode (`off`, `auto`, `low`, `medium`, `high`), separate `event: thinking` SSE frames with a collapsible reasoning accordion, and per-reply speed and compute telemetry (`tok/s`, TTFT, GPU/CPU/Cloud)
+- Added an MCP server client and persistent store supporting stdio (`shell=False`, `CREATE_NO_WINDOW` on Windows) and HTTP JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`) with `Ask`/`Auto` approval controls and Settings UI
+- Added the local Coding Agent (`Ask`/`Auto` diff preview and atomic apply), side-by-side Model Compare, local Benchmark runner, PIN-paired Remote LAN access, and opt-in GitHub Releases update checker (`/api/updates/check`)
+- Hardened local server security (loopback `127.0.0.1` default bind, localhost-only CORS, path traversal blocking, strict JSON validation, and zero `shell=True` subprocess calls) and added a portable Windows `.exe` build script (`scripts/build_exe.ps1`) and automated GitHub Release workflow
 
 ## 0.1.0
 

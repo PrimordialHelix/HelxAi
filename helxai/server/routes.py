@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, urlparse
 
 from helxai.core.config import load_user_settings, save_user_settings
 from helxai.core.hardware import get_hardware_profile
+from helxai.core.updates import check_for_updates
 from helxai.features.benchmark import BenchmarkRunner
 from helxai.features.coding_agent import CodeWorkspace, extract_proposed_edits
 from helxai.features.mcp import McpClient, McpError, McpServerStore
@@ -253,6 +254,10 @@ class ServerRoutesMixin:
 
         if parsed_path.path == "/api/runtime/status":
             self._send_json(self._get_local_runtime().get_status())
+            return
+
+        if parsed_path.path == "/api/updates/check":
+            self._send_json(check_for_updates())
             return
 
         if parsed_path.path == "/api/mcp/servers":

@@ -1,0 +1,49 @@
+name: Release Windows Build
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Sync dependencies
+        run: uv sync --group dev --group desktop
+
+      - name: Lint with ruff
+        run: uv run ruff check helxai tests scripts
+
+      - name: Run offline test suite
+        run: uv run python -m pytest -q
+
+      - name: Build portable Windows executable
+        shell: pwsh
+        run: .\scripts\build_exe.ps1
+
+      - name: Package zip and SHA-256 checksum
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist\HelxAI -DestinationPath HelxAI-Windows-x64.zip -Force
+          $hash = (Get-FileHash -Path HelxAI-Windows-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  HelxAI-Windows-x64.zip" | Set-Content -Path SHA256SUMS.txt -Encoding ascii
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            HelxAI-Windows-x64.zip
+            SHA256SUMS.txt

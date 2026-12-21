@@ -177,6 +177,9 @@
     mcpServerArgs: document.getElementById("mcpServerArgs"),
     mcpServerUrl: document.getElementById("mcpServerUrl"),
     mcpServerApproval: document.getElementById("mcpServerApproval"),
+    checkUpdatesBtn: document.getElementById("checkUpdatesBtn"),
+    updatesStatusNote: document.getElementById("updatesStatusNote"),
+    updatesLinkWrap: document.getElementById("updatesLinkWrap"),
     personaBtn: document.getElementById("personaBtn"),
     personaLabel: document.getElementById("personaLabel"),
     personaPopover: document.getElementById("personaPopover"),
@@ -3650,6 +3653,58 @@
         if (dom.mcpStatusNote) {
           dom.mcpStatusNote.textContent = "Could not save MCP server: " + err.message;
         }
+      }
+    });
+  }
+
+  if (dom.checkUpdatesBtn) {
+    dom.checkUpdatesBtn.addEventListener("click", async () => {
+      dom.checkUpdatesBtn.disabled = true;
+      if (dom.updatesStatusNote) {
+        dom.updatesStatusNote.textContent = "Checking GitHub Releases...";
+      }
+      if (dom.updatesLinkWrap) {
+        clearChildren(dom.updatesLinkWrap);
+      }
+      try {
+        const data = await apiJson("/api/updates/check");
+        if (data.error) {
+          if (dom.updatesStatusNote) {
+            dom.updatesStatusNote.textContent =
+              "v" + (data.current_version || "0.2.0") + ": " + data.error;
+          }
+        } else if (data.update_available) {
+          if (dom.updatesStatusNote) {
+            dom.updatesStatusNote.textContent =
+              "Update available: v" +
+              data.latest_version +
+              " (current v" +
+              (data.current_version || "0.2.0") +
+              ")";
+          }
+          const url = String(data.release_url || "");
+          if (
+            dom.updatesLinkWrap &&
+            url.startsWith("https://github.com/PrimordialHelix/HelxAi")
+          ) {
+            const link = document.createElement("a");
+            link.href = url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.className = "ghost-btn";
+            link.textContent = "Open release notes on GitHub";
+            dom.updatesLinkWrap.appendChild(link);
+          }
+        } else if (dom.updatesStatusNote) {
+          dom.updatesStatusNote.textContent =
+            "Up to date (v" + (data.current_version || "0.2.0") + ").";
+        }
+      } catch (err) {
+        if (dom.updatesStatusNote) {
+          dom.updatesStatusNote.textContent = "Update check failed: " + err.message;
+        }
+      } finally {
+        dom.checkUpdatesBtn.disabled = false;
       }
     });
   }
