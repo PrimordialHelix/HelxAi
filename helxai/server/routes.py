@@ -213,12 +213,19 @@ class ServerRoutesMixin:
                 except Exception as error:
                     logging.warning("Failed to fetch provider status: %s", error)
                     model = self.brain.last_provider or "HELX-ready"
+            compact_status = self._compact_provider_status(provider_status)
+            if isinstance(compact_status, dict) and provider_status.get("last_error"):
+                compact_status["last_error"] = provider_status.get("last_error")
+            configured_providers = [
+                p for p in self._get_provider_registry().list_providers() if p.get("configured")
+            ]
             self._send_json(
                 {
                     "status": "ok",
                     "model": model,
                     "tokens": total_tokens,
-                    "provider_status": self._compact_provider_status(provider_status),
+                    "provider_status": compact_status,
+                    "configured_providers": configured_providers,
                     "route": last_trace.get("route", []),
                     "latency_ms": last_trace.get("latency_ms", 0),
                     "avatar_state": last_trace.get("avatar_state", {}),
@@ -600,12 +607,54 @@ class ServerRoutesMixin:
             self._send_json({"download": progress})
             return
 
+        if parsed_path.path == "/api/models/import-local":
+            try:
+                data = self._read_json_body()
+                file_path = data.get("path")
+                display_name = data.get("name")
+                status = self._get_model_manager().import_local_gguf(
+                    file_path=file_path,
+                    display_name=display_name,
+                )
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            self._send_json(status, status=201)
+            return
+
+        if parsed_path.path == "/api/models/pick-file":
+            self._drain_request_body()
+            from helxai.desktop import pick_gguf_file
+
+            picked = pick_gguf_file()
+            if picked:
+                self._send_json({"path": picked, "cancelled": False})
+            else:
+                self._send_json({"path": "", "cancelled": True})
+            return
+
+        if (
+            len(path_parts) == 4
+            and path_parts[:2] == ["api", "providers"]
+            and path_parts[3] == "test"
+        ):
+            self._drain_request_body()
+            provider_id = path_parts[2]
+            try:
+                result = self._get_provider_registry().test_provider(provider_id)
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            self._send_json(result, status=200 if result.get("ok") else 502)
+            return
+
         if parsed_path.path == "/api/models/select":
             try:
                 data = self._read_json_body()
                 model_id = data.get("model_id")
                 manager = self._get_model_manager()
                 status = manager.select_model(model_id)
+                target_path = manager.model_path(model_id)
             except ValueError as error:
                 self._send_json({"error": str(error)}, status=400)
                 return
@@ -616,9 +665,9 @@ class ServerRoutesMixin:
             if auto_start and runtime_status.get("binary_found"):
                 try:
                     runtime_status = runtime.start(
-                        manager.model_path(model_id),
+                        target_path,
                         settings=user_settings,
-                        allowed_dir=manager.models_dir,
+                        allowed_dir=target_path.parent,
                     )
                 except (ValueError, FileNotFoundError, RuntimeError, OSError) as error:
                     status["runtime_error"] = str(error)

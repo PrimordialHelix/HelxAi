@@ -425,6 +425,8 @@ def test_ui_assets_have_zero_innerhtml_sinks_and_valid_api_routes(route_server):
         "/api/models/cancel",
         "/api/models/select",
         "/api/models/unload",
+        "/api/models/import-local",
+        "/api/models/pick-file",
         "/api/conversations",
         "/api/chat/stream",
         "/api/voice/status",

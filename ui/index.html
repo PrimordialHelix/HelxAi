@@ -568,10 +568,18 @@
         </div>
 
         <div class="import-gguf-bar" id="importGgufBar" hidden>
-          <input id="importRepoInput" type="text" placeholder="Hugging Face repo (e.g. Qwen/Qwen2.5-7B-Instruct-GGUF)">
-          <input id="importFileInput" type="text" placeholder="Filename (e.g. qwen2.5-7b-instruct-q4_k_m.gguf)">
-          <button class="primary-btn" id="importGgufSubmitBtn" type="button">Download GGUF</button>
-          <button class="ghost-btn" id="importGgufCloseBtn" type="button">Close</button>
+          <div class="inline-actions">
+            <button class="primary-btn" id="pickLocalGgufBtn" type="button">Browse PC (.gguf)</button>
+            <input class="flex-input" id="importLocalPathInput" type="text" placeholder="Or paste local .gguf path (e.g. D:\models\qwen.gguf)">
+            <button class="ghost-btn" id="importLocalGgufBtn" type="button">Import Local</button>
+            <button class="ghost-btn" id="importGgufCloseBtn" type="button">Close</button>
+          </div>
+          <div class="inline-actions">
+            <input class="flex-input" id="importRepoInput" type="text" placeholder="Hugging Face repo (e.g. Qwen/Qwen2.5-7B-Instruct-GGUF)">
+            <input class="flex-input" id="importFileInput" type="text" placeholder="Filename (e.g. qwen2.5-7b-instruct-q4_k_m.gguf)">
+            <button class="ghost-btn" id="importGgufSubmitBtn" type="button">Download from Hugging Face</button>
+          </div>
+          <span class="mono muted-note" id="importGgufStatusNote"></span>
         </div>
 
         <div class="models-subbar">

@@ -76,3 +76,57 @@ def test_all_unavailable_providers_return_failsafe(monkeypatch):
     assert provider == "failsafe"
     assert response
     assert tokens_used > 0
+
+
+def test_router_uses_secrets_json_providers_without_env_vars(tmp_path, monkeypatch):
+    from helxai.providers.registry import ProviderRegistry
+
+    for env_key in (
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "OPENCODE_API_KEY",
+        "GROQ_API_KEY",
+        "OPENROUTER_API_KEY",
+        "CLOUDFLARE_API_KEY",
+        "CLOUDFLARE_API_TOKEN",
+        "DEEPSEEK_API_KEY",
+        "MISTRAL_API_KEY",
+        "XAI_API_KEY",
+        "TOGETHER_API_KEY",
+        "FIREWORKS_API_KEY",
+    ):
+        monkeypatch.delenv(env_key, raising=False)
+
+    for target_provider in ("openai", "anthropic", "gemini", "opencode", "groq"):
+        secrets_file = tmp_path / f"secrets_{target_provider}.json"
+        registry = ProviderRegistry(secrets_file)
+        registry.set_api_key(target_provider, f"sk-secret-{target_provider}-9999")
+
+        called = []
+
+        def _fake_generate(provider, prompt, **kwargs):
+            called.append(provider)
+            return f"Reply from {provider} using secrets.json."
+
+        monkeypatch.setattr(registry, "generate", _fake_generate)
+        monkeypatch.setattr(
+            "helxai.brain.model_router.offline_model.inspect_model_availability",
+            lambda: {"available": False, "reason": "offline"},
+        )
+        monkeypatch.setattr(
+            "helxai.brain.model_router.load_user_settings",
+            lambda: {"settings": {"preferred_provider": target_provider}},
+        )
+
+        router = ModelRouter(registry=registry)
+        router.max_attempts = 1
+        router.health_path = tmp_path / f"health_{target_provider}.json"
+        monkeypatch.setattr(router.usage_tracker, "record_request", lambda *a, **kw: None)
+
+        reply, used_provider, tokens = router.generate("Hello there", log_response=False)
+        assert used_provider == target_provider
+        assert called == [target_provider]
+        assert f"Reply from {target_provider}" in reply
+        assert tokens > 0

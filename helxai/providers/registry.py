@@ -492,6 +492,7 @@ class ProviderRegistry:
         temperature: float = 0.2,
         max_tokens: int = 1024,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        thinking_mode: str | None = None,
     ) -> str:
         """Generate a completion using the specified provider."""
         client = self.create_client(
@@ -506,4 +507,94 @@ class ProviderRegistry:
             model=model,
             temperature=temperature,
             max_tokens=max_tokens,
+            thinking_mode=thinking_mode,
         )
+
+    def test_provider(self, provider: str, timeout: float = 8.0) -> dict[str, Any]:
+        """Run a lightweight live connectivity check for a configured provider."""
+        import time
+
+        spec = self.get_spec(provider)
+        started = time.perf_counter()
+        if spec.id == "ollama":
+            from helxai.providers import offline_model
+
+            state = offline_model.inspect_model_availability()
+            latency_ms = round((time.perf_counter() - started) * 1000, 2)
+            ok = bool(state.get("available"))
+            return {
+                "ok": ok,
+                "provider": spec.id,
+                "model": str(state.get("configured_model") or spec.default_model),
+                "latency_ms": latency_ms,
+                "message": "Connected" if ok else "",
+                "error": "" if ok else str(state.get("reason") or "Local model runtime unavailable."),
+            }
+
+        creds = self.resolve_credentials(spec.id)
+        if spec.kind == "hosted" and not creds["api_key"]:
+            return {
+                "ok": False,
+                "provider": spec.id,
+                "model": creds["model"],
+                "latency_ms": 0.0,
+                "message": "",
+                "error": f"No API key configured for {spec.name}.",
+            }
+
+        try:
+            reply = self.generate(
+                spec.id,
+                "Reply with OK.",
+                max_tokens=8,
+                temperature=0.0,
+                timeout=timeout,
+            )
+            latency_ms = round((time.perf_counter() - started) * 1000, 2)
+            return {
+                "ok": bool((reply or "").strip()),
+                "provider": spec.id,
+                "model": creds["model"],
+                "latency_ms": latency_ms,
+                "message": "Connected" if (reply or "").strip() else "Empty response",
+                "error": "" if (reply or "").strip() else "Provider returned an empty response.",
+            }
+        except Exception as error:
+            latency_ms = round((time.perf_counter() - started) * 1000, 2)
+            return {
+                "ok": False,
+                "provider": spec.id,
+                "model": creds["model"],
+                "latency_ms": latency_ms,
+                "message": "",
+                "error": format_provider_error(spec.id, error),
+            }
+
+
+def format_provider_error(provider: str, error: Exception) -> str:
+    """Return an actionable, key-safe error message for provider failures."""
+    import re
+
+    spec = PROVIDER_SPECS.get((provider or "").strip().lower())
+    label = spec.name if spec else (provider or "Provider")
+    status_code = None
+    response = getattr(error, "response", None)
+    if response is not None:
+        status_code = getattr(response, "status_code", None)
+    raw_msg = str(error)
+    if status_code is None:
+        match = re.search(r"\b(401|403|429|500|502|503|504)\b", raw_msg)
+        if match:
+            status_code = int(match.group(1))
+
+    if status_code == 401:
+        return f"{label} rejected the API key (HTTP 401). Check your saved key in Settings."
+    if status_code == 403:
+        return f"{label} denied access (HTTP 403). Check key permissions or account billing."
+    if status_code == 429:
+        return f"{label} rate limit exceeded (HTTP 429). Wait a moment or switch provider."
+    if "timed out" in raw_msg.lower() or "timeout" in raw_msg.lower():
+        return f"{label} request timed out."
+
+    sanitized = re.sub(r"(Bearer\s+|sk-[A-Za-z0-9_-]{6,}|AIza[A-Za-z0-9_-]{10,})", "[redacted]", raw_msg)
+    return f"{label} error: {sanitized[:220]}"

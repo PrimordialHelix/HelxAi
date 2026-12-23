@@ -1,3 +1,4 @@
+import inspect
 import json
 import logging
 import time
@@ -5,33 +6,95 @@ from typing import Dict, List, Optional, Tuple
 
 from dotenv import load_dotenv
 
-from helxai.core.config import DATA_DIR, PROJECT_DIR
+from helxai.core.config import DATA_DIR, PROJECT_DIR, load_user_settings
 from helxai.core.usage import UsageTracker
 from helxai.providers import cloudflare_client, groq_client, offline_model, openrouter_client
+from helxai.providers.registry import (
+    HOSTED_PROVIDER_IDS,
+    ProviderRegistry,
+    format_provider_error,
+)
 from helxai.storage.memory.conversation_logger import ConversationLogger
 
 load_dotenv(PROJECT_DIR / ".env")
 
 logger = logging.getLogger(__name__)
 
+_LEGACY_MODULE_PROVIDERS = {
+    "groq": groq_client,
+    "openrouter": openrouter_client,
+    "cloudflare": cloudflare_client,
+}
+
+
+class _RegistryProviderAdapter:
+    """Thin adapter exposing a ProviderRegistry hosted provider to ModelRouter."""
+
+    def __init__(self, registry: ProviderRegistry, provider_id: str) -> None:
+        self._registry = registry
+        self.provider_id = provider_id
+
+    def is_available(self) -> bool:
+        creds = self._registry.resolve_credentials(self.provider_id)
+        if not creds["api_key"]:
+            return False
+        spec = self._registry.get_spec(self.provider_id)
+        if spec.requires_account_id and not (creds["account_id"] or creds["base_url"]):
+            return False
+        return True
+
+    def generate_response(
+        self,
+        prompt: str,
+        conversation_history: Optional[List[dict]] = None,
+        system_prompt: Optional[str] = None,
+        thinking_mode: Optional[str] = None,
+    ) -> Tuple[str, int]:
+        full_prompt = prompt
+        if conversation_history:
+            history_lines = []
+            for item in conversation_history[-8:]:
+                if isinstance(item, dict):
+                    role = str(item.get("role", "user")).strip().capitalize()
+                    content = str(item.get("content", "")).strip()
+                    if content:
+                        history_lines.append(f"{role}: {content}")
+            if history_lines:
+                full_prompt = "\n".join(history_lines) + f"\nUser: {prompt}"
+        reply = self._registry.generate(
+            self.provider_id,
+            full_prompt,
+            system_prompt=system_prompt,
+            thinking_mode=thinking_mode,
+        )
+        tokens_est = max(1, len((full_prompt or "").split()) + len((reply or "").split()))
+        return reply, tokens_est
+
 
 class ModelRouter:
     """Route chat requests across configured providers with health tracking."""
 
-    def __init__(self):
+    def __init__(self, registry: Optional[ProviderRegistry] = None):
         self.usage_tracker = UsageTracker()
         self.conversation_logger = ConversationLogger()
+        self.registry = registry or ProviderRegistry()
         self.current_provider = None
         self.last_thinking = ""
+        self.last_error = ""
         self.max_attempts = 3
         self.retry_base_delay = 0.35
         self.health_path = DATA_DIR / "provider_health.json"
-        self.providers = [
+        # Keep groq first and ollama last for deterministic failover and test compatibility.
+        ordered: List[Tuple[str, object]] = [
             ("groq", groq_client),
             ("openrouter", openrouter_client),
             ("cloudflare", cloudflare_client),
-            ("ollama", offline_model),
         ]
+        for pid in HOSTED_PROVIDER_IDS:
+            if pid not in _LEGACY_MODULE_PROVIDERS:
+                ordered.append((pid, _RegistryProviderAdapter(self.registry, pid)))
+        ordered.append(("ollama", offline_model))
+        self.providers = ordered
         self.provider_priority = {name: index for index, (name, _) in enumerate(self.providers)}
         self.provider_health = self._load_health()
 
@@ -84,22 +147,35 @@ class ModelRouter:
         return tokens_used <= 0 and any(marker in lower for marker in error_markers)
 
     def _provider_score(self, provider_name: str, available: bool) -> float:
-        health = self.provider_health[provider_name]
+        health = self.provider_health.setdefault(
+            provider_name,
+            {
+                "successes": 0,
+                "failures": 0,
+                "consecutive_failures": 0,
+                "avg_latency_ms": 0.0,
+                "attempts": 0,
+                "last_check_ok": 0,
+                "success_rate": 0.5,
+                "last_error": "",
+                "last_used": 0.0,
+            },
+        )
         success_rate = float(health.get("success_rate", 0.5) or 0.5)
         avg_latency_ms = float(health.get("avg_latency_ms", 0.0) or 0.0)
         consecutive_failures = int(health.get("consecutive_failures", 0) or 0)
-        base_priority = len(self.providers) - self.provider_priority[provider_name]
+        base_priority = len(self.providers) - self.provider_priority.get(provider_name, 0)
         availability_bonus = 25.0 if available else -100.0
         latency_bonus = max(0.0, 20.0 - min(avg_latency_ms, 2000.0) / 100.0)
         reliability_bonus = success_rate * 60.0
         failure_penalty = consecutive_failures * 8.0
-        ollama_bonus = 5.0 if provider_name == "ollama" else 0.0
+        hosted_bonus = 8.0 if (available and provider_name in HOSTED_PROVIDER_IDS) else 0.0
         return (
             availability_bonus
             + reliability_bonus
             + latency_bonus
             + base_priority
-            + ollama_bonus
+            + hosted_bonus
             - failure_penalty
         )
 
@@ -114,6 +190,7 @@ class ModelRouter:
             health["successes"] = successes
             health["consecutive_failures"] = 0
             health["last_check_ok"] = 1
+            health["last_error"] = ""
             health["last_used"] = time.time()
         else:
             failures += 1
@@ -153,19 +230,46 @@ class ModelRouter:
 
     def _check_single_provider(self, provider_name: str, provider_module) -> Dict[str, object]:
         started = time.perf_counter()
+        health = self.provider_health.get(provider_name, {})
         detail: Dict[str, object] = {
             "provider": provider_name,
             "available": False,
             "reason": "not configured",
+            "source": "none",
+            "model": "",
+            "last_error": str(health.get("last_error", "") or ""),
             "latency_ms": 0.0,
-            "success_rate": self.provider_health.get(provider_name, {}).get("success_rate", 0.5),
+            "success_rate": health.get("success_rate", 0.5),
         }
         try:
             if provider_name == "ollama" and hasattr(offline_model, "inspect_model_availability"):
                 ollama_state = offline_model.inspect_model_availability()
                 detail["available"] = bool(ollama_state.get("available"))
                 detail["reason"] = ollama_state.get("reason", "checked")
+                detail["model"] = str(ollama_state.get("configured_model", ""))
+                detail["source"] = "local" if detail["available"] else "none"
                 detail["details"] = ollama_state
+            elif provider_name in HOSTED_PROVIDER_IDS:
+                creds = self.registry.resolve_credentials(provider_name)
+                spec = self.registry.get_spec(provider_name)
+                detail["source"] = creds["source"]
+                detail["model"] = creds["model"]
+                has_key = bool(creds["api_key"])
+                has_endpoint = (
+                    bool(creds["account_id"] or creds["base_url"])
+                    if spec.requires_account_id
+                    else True
+                )
+                available = has_key and has_endpoint and self.usage_tracker.can_use(provider_name)
+                detail["available"] = available
+                if available:
+                    detail["reason"] = f"configured ({creds['source']})"
+                elif not has_key:
+                    detail["reason"] = "no API key configured"
+                elif not has_endpoint:
+                    detail["reason"] = "missing account_id or base_url"
+                else:
+                    detail["reason"] = "usage quota reached"
             else:
                 available = bool(provider_module.is_available()) and self.usage_tracker.can_use(
                     provider_name
@@ -177,7 +281,7 @@ class ModelRouter:
             detail["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
         except Exception as error:
             detail["available"] = False
-            detail["reason"] = str(error)
+            detail["reason"] = format_provider_error(provider_name, error)
             detail["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
         score = self._provider_score(provider_name, bool(detail["available"]))
         detail["score"] = round(score, 2)
@@ -188,17 +292,35 @@ class ModelRouter:
         ranked.sort(key=lambda item: item["score"], reverse=True)
         return ranked
 
+    def _preferred_provider_name(self) -> str:
+        try:
+            settings = load_user_settings().get("settings", {})
+        except Exception:
+            return ""
+        preferred = str(settings.get("preferred_provider") or "").strip().lower()
+        if preferred in {"local", "local_runtime"}:
+            return "ollama"
+        return preferred
+
     def _candidate_providers(
         self, force_provider: Optional[str] = None
     ) -> List[Tuple[str, object]]:
         if force_provider:
+            target = force_provider.strip().lower()
+            if target in {"local", "local_runtime"}:
+                target = "ollama"
             for name, module in self.providers:
-                if name == force_provider:
+                if name == target:
                     return [(name, module)]
             return []
 
         ranked = self.check_providers()
-        ranked_names = [item["provider"] for item in ranked if item.get("available")]
+        ranked_names = [str(item["provider"]) for item in ranked if item.get("available")]
+        preferred = self._preferred_provider_name()
+        if preferred and preferred in ranked_names:
+            ranked_names.remove(preferred)
+            ranked_names.insert(0, preferred)
+
         candidates: List[Tuple[str, object]] = []
         for name in ranked_names:
             health = self.provider_health.get(name, {})
@@ -221,6 +343,42 @@ class ModelRouter:
                     break
         return candidates
 
+    def _call_provider(
+        self,
+        provider_name: str,
+        provider_module: object,
+        *,
+        prompt: str,
+        conversation_history: Optional[List[dict]],
+        system_prompt: Optional[str],
+    ) -> Tuple[Optional[str], int]:
+        thinking_mode = offline_model.get_active_thinking_mode()
+        if provider_name in _LEGACY_MODULE_PROVIDERS:
+            creds = self.registry.resolve_credentials(provider_name)
+            if creds["source"] == "secrets":
+                adapter = _RegistryProviderAdapter(self.registry, provider_name)
+                return adapter.generate_response(
+                    prompt=prompt,
+                    conversation_history=conversation_history,
+                    system_prompt=system_prompt,
+                    thinking_mode=thinking_mode,
+                )
+
+        gen_fn = provider_module.generate_response
+        params = inspect.signature(gen_fn).parameters
+        if "thinking_mode" in params:
+            return gen_fn(
+                prompt=prompt,
+                conversation_history=conversation_history,
+                system_prompt=system_prompt,
+                thinking_mode=thinking_mode,
+            )
+        return gen_fn(
+            prompt=prompt,
+            conversation_history=conversation_history,
+            system_prompt=system_prompt,
+        )
+
     def generate(
         self,
         prompt: str,
@@ -230,6 +388,7 @@ class ModelRouter:
         log_response: bool = True,
     ) -> Tuple[Optional[str], str, int]:
         attempted_providers = []
+        self.last_error = ""
         candidates = self._candidate_providers(force_provider=force_provider)
 
         logger.debug(
@@ -251,25 +410,13 @@ class ModelRouter:
                         attempt,
                         self.max_attempts,
                     )
-                    gen_fn = provider_module.generate_response
-                    import inspect
-
-                    params = inspect.signature(gen_fn).parameters
-                    if "thinking_mode" in params:
-                        from helxai.providers import offline_model as _om
-
-                        response, tokens_used = gen_fn(
-                            prompt=prompt,
-                            conversation_history=conversation_history,
-                            system_prompt=system_prompt,
-                            thinking_mode=_om.get_active_thinking_mode(),
-                        )
-                    else:
-                        response, tokens_used = gen_fn(
-                            prompt=prompt,
-                            conversation_history=conversation_history,
-                            system_prompt=system_prompt,
-                        )
+                    response, tokens_used = self._call_provider(
+                        provider_name,
+                        provider_module,
+                        prompt=prompt,
+                        conversation_history=conversation_history,
+                        system_prompt=system_prompt,
+                    )
                     latency_ms = round((time.perf_counter() - started) * 1000, 2)
 
                     if (
@@ -277,6 +424,7 @@ class ModelRouter:
                         and len((response or "").strip()) > 10
                     ):
                         self._mark_provider_result(provider_name, ok=True, latency_ms=latency_ms)
+                        self.last_error = ""
                         if log_response:
                             self.conversation_logger.log(
                                 user_message=prompt,
@@ -288,16 +436,21 @@ class ModelRouter:
                         return response, provider_name, tokens_used
 
                     reason = "provider returned weak or error-shaped content"
+                    self.last_error = reason
                     self._mark_provider_result(
                         provider_name, ok=False, latency_ms=latency_ms, error=reason
                     )
                     logger.warning("Provider failed provider=%s reason=%s", provider_name, reason)
                 except Exception as error:
                     latency_ms = round((time.perf_counter() - started) * 1000, 2)
+                    safe_err = format_provider_error(provider_name, error)
+                    self.last_error = safe_err
                     self._mark_provider_result(
-                        provider_name, ok=False, latency_ms=latency_ms, error=str(error)
+                        provider_name, ok=False, latency_ms=latency_ms, error=safe_err
                     )
-                    logger.exception("Provider exception provider=%s", provider_name)
+                    logger.warning("Provider exception provider=%s error=%s", provider_name, safe_err)
+                    if "HTTP 401" in safe_err or "HTTP 403" in safe_err:
+                        break
 
                 if attempt < self.max_attempts:
                     time.sleep(min(2.5, self.retry_base_delay * (2 ** (attempt - 1))))
@@ -310,6 +463,7 @@ class ModelRouter:
         ranked = self.check_providers()
         return {
             "current_provider": self.current_provider,
+            "last_error": self.last_error,
             "usage": self.usage_tracker.get_status(),
             "available_providers": [(item["provider"], item["available"]) for item in ranked],
             "provider_health": self.provider_health,

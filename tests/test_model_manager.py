@@ -228,6 +228,83 @@ def test_model_manager_cancellation_cleans_up_part_file(tmp_path, monkeypatch):
     assert not part_file.exists()
 
 
+def test_import_local_gguf_registers_without_copying_and_routes(tmp_path, monkeypatch):
+    import json
+    import threading
+    import urllib.error
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    from helxai.server.app import HelxHTTPRequestHandler
+
+    external_dir = tmp_path / "external_models"
+    external_dir.mkdir()
+    gguf_file = external_dir / "custom-qwen-7b.gguf"
+    gguf_file.write_bytes(b"GGUF" + b"\x00" * 4096)
+
+    models_dir = tmp_path / "managed_models"
+    manager = ModelManager(models_dir=models_dir)
+
+    with pytest.raises(ValueError, match="not found"):
+        manager.import_local_gguf(str(external_dir / "missing.gguf"))
+
+    bad_ext = external_dir / "notes.txt"
+    bad_ext.write_text("not a model", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\.gguf"):
+        manager.import_local_gguf(str(bad_ext))
+
+    status = manager.import_local_gguf(str(gguf_file), display_name="Custom Qwen 7B")
+    imported = status["imported_model"]
+    assert imported["id"].startswith("local:")
+    assert not (models_dir / gguf_file.name).exists()
+
+    listed = [m for m in status["models"] if m["id"] == imported["id"]]
+    assert len(listed) == 1
+    assert listed[0]["installed"] is True
+    assert listed[0]["local_imported"] is True
+
+    selected = manager.select_model(imported["id"])
+    assert selected["active_model"] == imported["id"]
+    assert manager.model_path(imported["id"]) == gguf_file.resolve()
+
+    class _LocalImportHandler(HelxHTTPRequestHandler):
+        model_manager_instance = manager
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _LocalImportHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = "http" + f"://127.0.0.1:{port}"
+    try:
+        with urllib.request.urlopen(f"{base}/api/models", timeout=5) as resp:
+            models_payload = json.loads(resp.read().decode("utf-8"))
+        assert any(m["id"] == imported["id"] and m["installed"] for m in models_payload["models"])
+
+        bad_req = urllib.request.Request(
+            f"{base}/api/models/import-local",
+            data=json.dumps({"path": str(bad_ext)}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            urllib.request.urlopen(bad_req, timeout=5)
+        assert exc_info.value.code == 400
+
+        monkeypatch.setattr("helxai.desktop.pick_gguf_file", lambda: str(gguf_file))
+        pick_req = urllib.request.Request(f"{base}/api/models/pick-file", data=b"{}", method="POST")
+        with urllib.request.urlopen(pick_req, timeout=5) as resp:
+            pick_payload = json.loads(resp.read().decode("utf-8"))
+        assert pick_payload["path"] == str(gguf_file)
+        assert pick_payload["cancelled"] is False
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+
 def test_extract_thinking_strips_tags_and_preserves_reasoning():
     raw = "<think>Step 1: add 2 and 2.\nStep 2: result is 4.</think>\nThe answer is 4."
     visible, thinking = offline_model.extract_thinking(raw)

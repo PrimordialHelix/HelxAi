@@ -105,6 +105,50 @@ def wait_for_server_ready(
     return False
 
 
+_ACTIVE_WINDOW = None
+
+
+def pick_gguf_file() -> Optional[str]:
+    """Open a native file dialog for selecting a local .gguf model file."""
+    window = _ACTIVE_WINDOW
+    webview = _import_webview()
+    if window is not None and webview is not None and hasattr(window, "create_file_dialog"):
+        try:
+            dialog_type = getattr(webview, "OPEN_DIALOG", 10)
+            selected = window.create_file_dialog(
+                dialog_type,
+                allow_multiple=False,
+                file_types=("GGUF Models (*.gguf)",),
+            )
+            if isinstance(selected, (list, tuple)) and selected:
+                return str(selected[0])
+            if isinstance(selected, str) and selected.strip():
+                return selected.strip()
+            return None
+        except Exception as error:
+            logging.warning("pywebview file dialog failed, falling back to tkinter: %s", error)
+
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            root.attributes("-topmost", True)
+        except Exception:
+            pass
+        picked = filedialog.askopenfilename(
+            title="Select Local GGUF Model",
+            filetypes=[("GGUF Models", "*.gguf"), ("All Files", "*.*")],
+        )
+        root.destroy()
+        return str(picked).strip() if picked else None
+    except Exception as error:
+        logging.warning("tkinter file dialog failed: %s", error)
+        return None
+
+
 def launch_desktop(
     host: str = DEFAULT_HOST,
     port: int = 0,
@@ -112,6 +156,7 @@ def launch_desktop(
     ready_timeout: float = 15.0,
 ) -> int:
     """Start the local server and open HelxAI Studio in a native pywebview window."""
+    global _ACTIVE_WINDOW
     webview = _import_webview()
     if webview is None and not browser_fallback:
         message = (
@@ -155,6 +200,7 @@ def launch_desktop(
             height=WINDOW_HEIGHT,
             min_size=WINDOW_MIN_SIZE,
         )
+        _ACTIVE_WINDOW = window
         if window is not None and hasattr(window, "events") and hasattr(window.events, "loaded"):
             window.events.loaded += lambda: logging.debug("HelxAI Studio view loaded: %s", url)
         webview.start()
@@ -162,6 +208,7 @@ def launch_desktop(
         _log_frozen_error("Unhandled desktop window error", exc)
         raise
     finally:
+        _ACTIVE_WINDOW = None
         stop_background_server(server, thread)
     return 0
 

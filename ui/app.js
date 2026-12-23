@@ -224,6 +224,10 @@
     modelSearchBtn: document.getElementById("modelSearchBtn"),
     importGgufToggleBtn: document.getElementById("importGgufToggleBtn"),
     importGgufBar: document.getElementById("importGgufBar"),
+    pickLocalGgufBtn: document.getElementById("pickLocalGgufBtn"),
+    importLocalPathInput: document.getElementById("importLocalPathInput"),
+    importLocalGgufBtn: document.getElementById("importLocalGgufBtn"),
+    importGgufStatusNote: document.getElementById("importGgufStatusNote"),
     importRepoInput: document.getElementById("importRepoInput"),
     importFileInput: document.getElementById("importFileInput"),
     importGgufSubmitBtn: document.getElementById("importGgufSubmitBtn"),
@@ -1540,18 +1544,20 @@
       testBtn.textContent = "Test";
       testBtn.addEventListener("click", async () => {
         testBtn.disabled = true;
-        rowNote.textContent = "Checking...";
+        rowNote.textContent = "Testing connection...";
         try {
-          const [health, provResp] = await Promise.all([
-            apiJson("/api/health"),
-            apiJson("/api/providers"),
-          ]);
-          const found = (provResp.providers || []).find((p) => p.provider === item.provider);
-          if (found && found.configured) {
+          const resp = await fetch("/api/providers/" + encodeURIComponent(item.provider) + "/test", {
+            method: "POST",
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (resp.ok && data.ok) {
             rowNote.textContent =
-              "Ready (" + (health.status || "ok") + ") · " + (found.model || "default");
+              "Connected (" +
+              Math.round(Number(data.latency_ms || 0)) +
+              " ms) · " +
+              (data.model || "default");
           } else {
-            rowNote.textContent = "Not configured yet.";
+            rowNote.textContent = data.error || "Connection test failed.";
           }
         } catch (err) {
           rowNote.textContent = "Test failed: " + err.message;
@@ -2917,12 +2923,77 @@
     }
   });
 
+  async function importLocalGgufPath(rawPath) {
+    const cleaned = String(rawPath || "").trim();
+    if (!cleaned) {
+      if (dom.importGgufStatusNote) {
+        dom.importGgufStatusNote.textContent = "Select or paste a local .gguf file path first.";
+      }
+      return;
+    }
+    if (dom.importGgufStatusNote) {
+      dom.importGgufStatusNote.textContent = "Importing local GGUF...";
+    }
+    try {
+      const data = await apiJson("/api/models/import-local", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: cleaned }),
+      });
+      state.modelsData = data;
+      renderModelsUi(data);
+      populateCompareTargets();
+      if (dom.importLocalPathInput) {
+        dom.importLocalPathInput.value = "";
+      }
+      if (dom.importGgufStatusNote) {
+        const imported = data.imported_model || {};
+        dom.importGgufStatusNote.textContent =
+          "Imported " + (imported.name || cleaned) + " (referenced in place).";
+      }
+    } catch (err) {
+      if (dom.importGgufStatusNote) {
+        dom.importGgufStatusNote.textContent = "Import failed: " + err.message;
+      }
+    }
+  }
+
   dom.importGgufToggleBtn.addEventListener("click", () => {
     dom.importGgufBar.hidden = !dom.importGgufBar.hidden;
   });
   dom.importGgufCloseBtn.addEventListener("click", () => {
     dom.importGgufBar.hidden = true;
   });
+  if (dom.pickLocalGgufBtn) {
+    dom.pickLocalGgufBtn.addEventListener("click", async () => {
+      dom.pickLocalGgufBtn.disabled = true;
+      if (dom.importGgufStatusNote) {
+        dom.importGgufStatusNote.textContent = "Opening file picker...";
+      }
+      try {
+        const picked = await apiJson("/api/models/pick-file", { method: "POST" });
+        if (picked && !picked.cancelled && picked.path) {
+          if (dom.importLocalPathInput) {
+            dom.importLocalPathInput.value = picked.path;
+          }
+          await importLocalGgufPath(picked.path);
+        } else if (dom.importGgufStatusNote) {
+          dom.importGgufStatusNote.textContent = "File selection cancelled.";
+        }
+      } catch (err) {
+        if (dom.importGgufStatusNote) {
+          dom.importGgufStatusNote.textContent = "File picker failed: " + err.message;
+        }
+      } finally {
+        dom.pickLocalGgufBtn.disabled = false;
+      }
+    });
+  }
+  if (dom.importLocalGgufBtn) {
+    dom.importLocalGgufBtn.addEventListener("click", () => {
+      importLocalGgufPath(dom.importLocalPathInput ? dom.importLocalPathInput.value : "");
+    });
+  }
   dom.importGgufSubmitBtn.addEventListener("click", () => {
     const repo = dom.importRepoInput.value.trim();
     const filename = dom.importFileInput.value.trim();

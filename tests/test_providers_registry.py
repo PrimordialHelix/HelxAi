@@ -256,3 +256,33 @@ def test_api_settings_key_routes_never_expose_plaintext(settings_server, monkeyp
         timeout=5,
     )
     assert bad_resp.status_code == 400
+
+
+def test_provider_test_endpoint_handles_ok_and_401_without_leaking_key(settings_server, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    base_url, registry = settings_server
+    secret = "sk-live-secret-key-8877"
+    registry.set_api_key("openai", secret)
+
+    monkeypatch.setattr(
+        requests,
+        "post",
+        lambda *a, **kw: _DummyResponse({"choices": [{"message": {"content": "OK"}}]}),
+    )
+    ok_resp = requests.post(f"{base_url}/api/providers/openai/test", timeout=5)
+    assert ok_resp.status_code == 200
+    assert ok_resp.json()["ok"] is True
+    assert secret not in ok_resp.text
+
+    def _raise_401(*args, **kwargs):
+        err_resp = _DummyResponse({}, status_code=401)
+        err = requests.HTTPError(f"401 Unauthorized for Bearer {secret}", response=err_resp)
+        raise err
+
+    monkeypatch.setattr(requests, "post", _raise_401)
+    fail_resp = requests.post(f"{base_url}/api/providers/openai/test", timeout=5)
+    assert fail_resp.status_code == 502
+    body = fail_resp.json()
+    assert body["ok"] is False
+    assert "401" in body["error"]
+    assert secret not in fail_resp.text

@@ -422,25 +422,140 @@ class ModelManager:
         self.models_dir.mkdir(parents=True, exist_ok=True)
         self.settings_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
+    @property
+    def local_models_path(self) -> Path:
+        return self.models_dir / "local_models.json"
+
+    def _load_local_models(self) -> List[Dict[str, object]]:
+        try:
+            raw = json.loads(self.local_models_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return []
+        items = raw.get("models") if isinstance(raw, dict) else raw
+        if not isinstance(items, list):
+            return []
+        return [item for item in items if isinstance(item, dict) and item.get("id") and item.get("path")]
+
+    def _save_local_models(self, items: List[Dict[str, object]]) -> None:
+        self.models_dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.local_models_path.with_name(self.local_models_path.name + ".tmp")
+        tmp.write_text(json.dumps({"models": items}, indent=2), encoding="utf-8")
+        os.replace(tmp, self.local_models_path)
+
+    def _get_local_model_entry(self, model_id: str) -> Optional[Dict[str, object]]:
+        for item in self._load_local_models():
+            if item.get("id") == model_id:
+                return item
+        return None
+
+    def import_local_gguf(
+        self,
+        file_path: str,
+        display_name: Optional[str] = None,
+    ) -> Dict[str, object]:
+        """Register an existing local .gguf file in place without duplicating it."""
+        if not isinstance(file_path, str) or not file_path.strip():
+            raise ValueError("file_path must be a non-empty string")
+        cleaned = file_path.strip().strip('"').strip("'")
+        if "\x00" in cleaned:
+            raise ValueError("file_path contains invalid characters")
+        candidate = Path(cleaned).expanduser().resolve()
+        if not candidate.exists():
+            raise ValueError(f"GGUF file not found: {candidate}")
+        if not candidate.is_file():
+            raise ValueError(f"Path is not a regular file: {candidate}")
+        if candidate.suffix.lower() != ".gguf":
+            raise ValueError("Selected file must have a .gguf extension")
+        try:
+            with candidate.open("rb") as handle:
+                handle.read(1)
+        except OSError as error:
+            raise ValueError(f"GGUF file is not readable: {error}") from error
+
+        size_bytes = candidate.stat().st_size
+        size_gb = round(size_bytes / (1024**3), 2)
+        if size_gb <= 4.0:
+            tier = "tiny"
+        elif size_gb <= 10.0:
+            tier = "small"
+        elif size_gb <= 20.0:
+            tier = "medium"
+        else:
+            tier = "big"
+
+        name = (display_name or "").strip() or candidate.stem
+        slug = re.sub(r"[^A-Za-z0-9._-]+", "-", name.lower()).strip("-_.")[:48] or "local-gguf"
+        model_id = f"local:{slug}"
+
+        items = self._load_local_models()
+        existing_same_path = next(
+            (item for item in items if str(item.get("path", "")).lower() == str(candidate).lower()),
+            None,
+        )
+        if existing_same_path:
+            model_id = str(existing_same_path["id"])
+        else:
+            existing_ids = {str(item.get("id")) for item in items}
+            if model_id in existing_ids:
+                suffix = 2
+                while f"{model_id}-{suffix}" in existing_ids:
+                    suffix += 1
+                model_id = f"{model_id}-{suffix}"
+
+        record: Dict[str, object] = {
+            "id": model_id,
+            "name": name,
+            "path": str(candidate),
+            "filename": candidate.name,
+            "size_bytes": size_bytes,
+            "size_gb": size_gb,
+            "size_label": f"{size_gb:.2f} GB" if size_gb >= 0.01 else f"{max(1, size_bytes // 1024)} KB",
+            "tier": tier,
+            "context_window": 8192,
+            "imported_at": time.time(),
+        }
+        updated = False
+        for idx, item in enumerate(items):
+            if item.get("id") == model_id:
+                items[idx] = record
+                updated = True
+                break
+        if not updated:
+            items.append(record)
+        self._save_local_models(items)
+
+        status = self.get_status()
+        status["imported_model"] = record
+        return status
+
     def get_active_model(self) -> Optional[str]:
         settings = self._load_settings()
         if "active_model" in settings:
             active = settings.get("active_model")
             if not active:
                 return None
-            if isinstance(active, str) and active in MODEL_CATALOG:
-                if self.model_path(active).exists():
-                    return active
+            if isinstance(active, str):
+                try:
+                    if self.model_path(active).is_file():
+                        return active
+                except ValueError:
+                    pass
         for model_id in MODEL_CATALOG:
             if self.model_path(model_id).exists():
                 return model_id
+        for item in self._load_local_models():
+            if Path(str(item["path"])).is_file():
+                return str(item["id"])
         return None
 
     def model_path(self, model_id: str) -> Path:
-        if model_id not in MODEL_CATALOG:
-            raise ValueError(f"Unknown model_id: {model_id}")
-        filename = str(MODEL_CATALOG[model_id]["filename"])
-        return self.models_dir / filename
+        if model_id in MODEL_CATALOG:
+            filename = str(MODEL_CATALOG[model_id]["filename"])
+            return self.models_dir / filename
+        local_entry = self._get_local_model_entry(model_id)
+        if local_entry:
+            return Path(str(local_entry["path"])).resolve()
+        raise ValueError(f"Unknown model_id: {model_id}")
 
     def _safe_target_path(self, filename: str) -> Path:
         if not _FILENAME_RE.match(filename) or ".." in filename:
@@ -474,6 +589,46 @@ class ModelManager:
         recommended = recommend_model_id(ram_gb)
         active = self.get_active_model()
         entries = []
+        for item in self._load_local_models():
+            path = Path(str(item["path"]))
+            installed = path.is_file()
+            file_size = path.stat().st_size if installed else int(item.get("size_bytes") or 0)
+            size_gb = round(file_size / (1024**3), 2)
+            size_label = (
+                f"{size_gb:.2f} GB"
+                if size_gb >= 0.01
+                else f"{max(1, file_size // 1024)} KB"
+            )
+            entries.append(
+                {
+                    "id": str(item["id"]),
+                    "name": str(item.get("name") or path.stem),
+                    "repo": "Local PC",
+                    "filename": path.name,
+                    "local_path": str(path),
+                    "local_imported": True,
+                    "size_bytes": file_size,
+                    "size_gb": size_gb,
+                    "size_label": size_label,
+                    "tier": str(item.get("tier") or ("tiny" if size_gb <= 4.0 else "small")),
+                    "context_window": int(item.get("context_window") or 8192),
+                    "capabilities": {
+                        "tools": True,
+                        "vision": False,
+                        "fast": size_gb <= 4.0,
+                        "coding": "coder" in path.name.lower() or "code" in path.name.lower(),
+                        "reasoning": "r1" in path.name.lower() or "reason" in path.name.lower(),
+                        "cpu_friendly": size_gb <= 6.0,
+                    },
+                    "description": f"Imported from {path}",
+                    "tag": "Local GGUF",
+                    "installed": installed,
+                    "file_size_bytes": file_size,
+                    "recommended": False,
+                    "active": str(item["id"]) == active,
+                    "fit": classify_model_fit(size_gb, hardware),
+                }
+            )
         for model_id, meta in MODEL_CATALOG.items():
             path = self.model_path(model_id)
             installed = path.is_file()
@@ -513,7 +668,9 @@ class ModelManager:
         }
 
     def select_model(self, model_id: str) -> Dict[str, object]:
-        if not isinstance(model_id, str) or model_id not in MODEL_CATALOG:
+        if not isinstance(model_id, str) or (
+            model_id not in MODEL_CATALOG and self._get_local_model_entry(model_id) is None
+        ):
             raise ValueError("Invalid model_id")
         target = self.model_path(model_id)
         if not target.is_file():
