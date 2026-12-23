@@ -264,23 +264,28 @@ def test_provider_test_endpoint_handles_ok_and_401_without_leaking_key(settings_
     secret = "sk-live-secret-key-8877"
     registry.set_api_key("openai", secret)
 
-    monkeypatch.setattr(
-        requests,
-        "post",
-        lambda *a, **kw: _DummyResponse({"choices": [{"message": {"content": "OK"}}]}),
-    )
-    ok_resp = requests.post(f"{base_url}/api/providers/openai/test", timeout=5)
+    real_post = requests.post
+
+    def _mock_ok(url, *args, **kwargs):
+        if str(url).startswith(base_url):
+            return real_post(url, *args, **kwargs)
+        return _DummyResponse({"choices": [{"message": {"content": "OK"}}]})
+
+    monkeypatch.setattr(requests, "post", _mock_ok)
+    ok_resp = real_post(f"{base_url}/api/providers/openai/test", timeout=5)
     assert ok_resp.status_code == 200
     assert ok_resp.json()["ok"] is True
     assert secret not in ok_resp.text
 
-    def _raise_401(*args, **kwargs):
+    def _raise_401(url, *args, **kwargs):
+        if str(url).startswith(base_url):
+            return real_post(url, *args, **kwargs)
         err_resp = _DummyResponse({}, status_code=401)
         err = requests.HTTPError(f"401 Unauthorized for Bearer {secret}", response=err_resp)
         raise err
 
     monkeypatch.setattr(requests, "post", _raise_401)
-    fail_resp = requests.post(f"{base_url}/api/providers/openai/test", timeout=5)
+    fail_resp = real_post(f"{base_url}/api/providers/openai/test", timeout=5)
     assert fail_resp.status_code == 502
     body = fail_resp.json()
     assert body["ok"] is False
