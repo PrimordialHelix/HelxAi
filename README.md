@@ -10,7 +10,7 @@ Built by [PrimordialHelix](https://primordialhelix.github.io/)
 
 [![CI](https://github.com/PrimordialHelix/HelxAi/actions/workflows/main.yml/badge.svg)](https://github.com/PrimordialHelix/HelxAi/actions/workflows/main.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-38bdf8.svg)](pyproject.toml)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-38bdf8.svg)](pyproject.toml)
 [![uv](https://img.shields.io/badge/uv-managed-22c55e.svg)](https://docs.astral.sh/uv/)
 
 [Quick Start](#quick-start) · [Features](#features) · [Desktop App](#desktop-app-windows) · [Supported Providers](#supported-providers) · [Architecture](#architecture) · [Development](#development)

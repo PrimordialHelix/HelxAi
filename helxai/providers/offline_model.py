@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 from pathlib import Path
@@ -111,8 +112,8 @@ def _local_openai_base_url() -> str:
         if manager.running and manager.base_url:
             manager.touch_activity()
             return manager.base_url.rstrip("/")
-    except Exception:
-        pass
+    except Exception as error:
+        logging.debug("Local runtime manager unavailable: %s", error)
     return os.getenv("LOCAL_LLM_BASE_URL", "").strip().rstrip("/")
 
 

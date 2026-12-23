@@ -265,8 +265,8 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
             flags = rt_status.get("flags") or {}
             if rt_status.get("running") and int(flags.get("gpu_layers") or 0) > 0:
                 return "GPU"
-        except Exception:
-            pass
+        except Exception as error:
+            logging.debug("Failed to inspect local runtime compute mode: %s", error)
         return "CPU"
 
     def handle_chat(
@@ -420,8 +420,8 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
 
             if LocalActions().detect(user_message) is not None:
                 return False
-        except Exception:
-            pass
+        except Exception as error:
+            logging.debug("Local action detection skipped before streaming: %s", error)
         return True
 
     def stream_chat(

@@ -136,8 +136,8 @@ def pick_gguf_file() -> Optional[str]:
         root.withdraw()
         try:
             root.attributes("-topmost", True)
-        except Exception:
-            pass
+        except tk.TclError as error:
+            logging.debug("Could not set topmost attribute on file dialog: %s", error)
         picked = filedialog.askopenfilename(
             title="Select Local GGUF Model",
             filetypes=[("GGUF Models", "*.gguf"), ("All Files", "*.*")],

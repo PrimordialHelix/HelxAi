@@ -78,9 +78,8 @@ node_modules/
 target/
 
 *TODO.md
-*TODO_codex_runtime_loop.md
 
-# Local agent skills and metadata
+# Local tooling and scratch files
 .agents/
 .claude/
 .codex/

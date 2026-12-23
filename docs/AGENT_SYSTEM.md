@@ -21,7 +21,7 @@ selection.
 - `model_router.py` handles hosted-provider failover and the local Ollama route.
 
 `helxai/brain/__init__.py` re-exports `BrainRouter` for callers. Conversation
-and user memory are stored by `helxai/memory/`. Standalone duration- or
+and user memory are stored by `helxai/storage/memory/`. Standalone duration- or
 window-based plans stay focused on the request instead of inheriting unrelated
 active-goal steps, unless the user refers to that goal.
 
@@ -30,6 +30,6 @@ active-goal steps, unless the user refers to that goal.
 Run the offline unit suite and linter from the repository root:
 
 ```sh
-python -m pytest -v
-ruff check helxai tests scripts
+uv run python -m pytest -v
+uv run ruff check helxai tests scripts
 ```
