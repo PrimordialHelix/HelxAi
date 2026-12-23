@@ -6,6 +6,7 @@ from typing import Dict, List, Optional, Tuple
 
 from dotenv import load_dotenv
 
+from helxai.brain.adaptive_router import evaluate_adaptive_route
 from helxai.core.config import DATA_DIR, PROJECT_DIR, load_user_settings
 from helxai.core.usage import UsageTracker
 from helxai.providers import cloudflare_client, groq_client, offline_model, openrouter_client
@@ -81,6 +82,7 @@ class ModelRouter:
         self.current_provider = None
         self.last_thinking = ""
         self.last_error = ""
+        self.last_adaptive_decision = None
         self.max_attempts = 3
         self.retry_base_delay = 0.35
         self.health_path = DATA_DIR / "provider_health.json"
@@ -458,6 +460,147 @@ class ModelRouter:
         logger.warning("All providers failed attempted=%s", attempted_providers)
         fallback = self._failsafe_response(prompt)
         return fallback, "failsafe", max(1, len((prompt or "").split()) + len(fallback.split()))
+
+    def generate_stream(
+        self,
+        prompt: str,
+        conversation_history: Optional[List[dict]] = None,
+        system_prompt: Optional[str] = None,
+        force_provider: Optional[str] = None,
+        thinking_mode: Optional[str] = None,
+        cancel_event=None,
+        log_response: bool = True,
+    ):
+        """Stream structured thinking/chunk/done events from the highest-priority provider."""
+        self.last_error = ""
+        effective_thinking = offline_model.normalize_thinking_mode(
+            thinking_mode or offline_model.get_active_thinking_mode()
+        )
+        candidates = self._candidate_providers(force_provider=force_provider)
+
+        for provider_name, _provider_module in candidates:
+            if cancel_event is not None and cancel_event.is_set():
+                return
+            self.current_provider = provider_name
+            started = time.perf_counter()
+            emitted_any = False
+            try:
+                if provider_name == "ollama":
+                    if not offline_model.is_available():
+                        continue
+                    stream = offline_model.generate_stream(
+                        prompt,
+                        conversation_history=conversation_history,
+                        system_prompt=system_prompt,
+                        thinking_mode=effective_thinking,
+                        cancel_event=cancel_event,
+                    )
+                elif provider_name in HOSTED_PROVIDER_IDS:
+                    creds = self.registry.resolve_credentials(provider_name)
+                    if not creds["api_key"]:
+                        continue
+                    stream = self.registry.generate_stream(
+                        provider_name,
+                        prompt,
+                        conversation_history=conversation_history,
+                        system_prompt=system_prompt,
+                        thinking_mode=effective_thinking,
+                        cancel_event=cancel_event,
+                    )
+                else:
+                    continue
+
+                try:
+                    for event in stream:
+                        if cancel_event is not None and cancel_event.is_set():
+                            return
+                        event_type = event.get("type")
+                        if event_type in {"thinking", "chunk"}:
+                            emitted_any = True
+                            yield event
+                        elif event_type == "done":
+                            latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
+                            reply_text = str(event.get("text") or "")
+                            tokens_out = int(event.get("tokens_out") or 0)
+                            self.last_thinking = str(event.get("thinking") or "")
+                            self._mark_provider_result(
+                                provider_name, ok=True, latency_ms=latency_ms
+                            )
+                            self.last_error = ""
+                            if log_response and reply_text:
+                                self.conversation_logger.log(
+                                    user_message=prompt,
+                                    assistant_response=reply_text,
+                                    provider=provider_name,
+                                    tokens_used=max(1, tokens_out),
+                                )
+                            self.usage_tracker.record_request(
+                                provider_name, max(1, tokens_out)
+                            )
+                            done_event = dict(event)
+                            done_event["provider"] = provider_name
+                            done_event["latency_ms"] = latency_ms
+                            yield done_event
+                            return
+                finally:
+                    if hasattr(stream, "close"):
+                        stream.close()
+            except Exception as error:
+                latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
+                safe_err = format_provider_error(provider_name, error)
+                self.last_error = safe_err
+                self._mark_provider_result(
+                    provider_name, ok=False, latency_ms=latency_ms, error=safe_err
+                )
+                logger.warning(
+                    "Streaming provider exception provider=%s error=%s", provider_name, safe_err
+                )
+                if emitted_any:
+                    raise
+
+        fallback = self._failsafe_response(prompt)
+        yield {"type": "chunk", "text": fallback}
+        tokens_est = max(1, len(fallback.split()))
+        yield {
+            "type": "done",
+            "text": fallback,
+            "thinking": "",
+            "thinking_duration_ms": 0.0,
+            "tokens_out": tokens_est,
+            "ttft_ms": 1.0,
+            "tokens_per_sec": float(tokens_est),
+            "provider": "failsafe",
+            "latency_ms": 1.0,
+        }
+
+    def plan_adaptive_route(
+        self,
+        prompt: str,
+        *,
+        thinking_mode: Optional[str] = "auto",
+        mode: str = "normal",
+        history_len: int = 0,
+        installed_models: Optional[List[dict]] = None,
+        active_model_id: Optional[str] = None,
+        auto_switch: Optional[bool] = None,
+    ) -> Dict[str, object]:
+        """Evaluate adaptive thinking-level and model recommendation for a prompt."""
+        configured_providers = [
+            p for p in self.registry.list_providers() if p.get("configured")
+        ]
+        decision = evaluate_adaptive_route(
+            prompt,
+            thinking_mode=thinking_mode,
+            mode=mode,
+            history_len=history_len,
+            installed_models=installed_models,
+            configured_providers=configured_providers,
+            active_model_id=active_model_id,
+            active_provider=self.current_provider,
+            auto_switch=auto_switch,
+        )
+        self.last_adaptive_decision = decision
+        return decision
 
     def get_status(self) -> dict:
         ranked = self.check_providers()

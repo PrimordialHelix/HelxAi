@@ -423,6 +423,316 @@ def generate_response(
         return None, 0
 
 
+def _stream_local_openai(
+    base_url: str,
+    messages: List[dict],
+    *,
+    thinking_mode: str,
+    cancel_event=None,
+):
+    import json as _json
+    import time as _time
+
+    from helxai.providers.streaming import IncrementalThinkParser, estimate_stream_tokens
+
+    model_name = os.getenv("LOCAL_LLM_MODEL", "").strip() or "local-model"
+    suppress_thinking = thinking_mode == "off"
+    parser = IncrementalThinkParser(suppress_thinking=suppress_thinking)
+    payload = {
+        "model": model_name,
+        "messages": messages,
+        "stream": True,
+        "temperature": LFM_DEFAULT_SAMPLING["temperature"],
+        "top_k": LFM_DEFAULT_SAMPLING["top_k"],
+        "repeat_penalty": LFM_DEFAULT_SAMPLING["repeat_penalty"],
+        **build_thinking_payload_fields(thinking_mode),
+    }
+
+    started = _time.perf_counter()
+    first_token_at: Optional[float] = None
+    first_think_at: Optional[float] = None
+    last_think_at: Optional[float] = None
+    answer_parts: List[str] = []
+    thinking_parts: List[str] = []
+    reported_tokens_out = 0
+
+    response = requests.post(
+        f"{base_url}/chat/completions",
+        json=payload,
+        timeout=60,
+        stream=True,
+    )
+    try:
+        response.raise_for_status()
+        for raw_line in response.iter_lines(decode_unicode=True):
+            if cancel_event is not None and cancel_event.is_set():
+                return
+            if not raw_line:
+                continue
+            line = raw_line.decode("utf-8", errors="ignore") if isinstance(raw_line, bytes) else str(raw_line)
+            line = line.strip()
+            if not line or line.startswith(":") or not line.startswith("data:"):
+                continue
+            data_str = line[5:].strip()
+            if not data_str or data_str == "[DONE]":
+                break
+            try:
+                frame = _json.loads(data_str)
+            except _json.JSONDecodeError:
+                continue
+            if not isinstance(frame, dict):
+                continue
+
+            usage = frame.get("usage")
+            if isinstance(usage, dict) and usage.get("completion_tokens"):
+                reported_tokens_out = int(usage["completion_tokens"])
+
+            choices = frame.get("choices") or []
+            if not choices or not isinstance(choices[0], dict):
+                continue
+            delta = choices[0].get("delta") or {}
+            if not isinstance(delta, dict):
+                continue
+
+            reasoning_delta = delta.get("reasoning_content") or delta.get("reasoning") or ""
+            if reasoning_delta and not suppress_thinking:
+                now = _time.perf_counter()
+                if first_token_at is None:
+                    first_token_at = now
+                if first_think_at is None:
+                    first_think_at = now
+                last_think_at = now
+                text = str(reasoning_delta)
+                thinking_parts.append(text)
+                yield {"type": "thinking", "text": text}
+
+            content_delta = delta.get("content")
+            if content_delta:
+                for evt_type, evt_text in parser.feed(str(content_delta)):
+                    if not evt_text:
+                        continue
+                    now = _time.perf_counter()
+                    if first_token_at is None:
+                        first_token_at = now
+                    if evt_type == "thinking":
+                        if first_think_at is None:
+                            first_think_at = now
+                        last_think_at = now
+                        thinking_parts.append(evt_text)
+                    else:
+                        answer_parts.append(evt_text)
+                    yield {"type": evt_type, "text": evt_text}
+
+        if cancel_event is not None and cancel_event.is_set():
+            return
+
+        for evt_type, evt_text in parser.flush():
+            if not evt_text:
+                continue
+            now = _time.perf_counter()
+            if first_token_at is None:
+                first_token_at = now
+            if evt_type == "thinking":
+                if first_think_at is None:
+                    first_think_at = now
+                last_think_at = now
+                thinking_parts.append(evt_text)
+            else:
+                answer_parts.append(evt_text)
+            yield {"type": evt_type, "text": evt_text}
+
+        finished = _time.perf_counter()
+        full_answer = "".join(answer_parts).strip()
+        full_thinking = "".join(thinking_parts).strip()
+        total_sec = max(finished - started, 0.001)
+        ttft_ms = round(((first_token_at or finished) - started) * 1000.0, 1)
+        thinking_duration_ms = (
+            round(((last_think_at or finished) - first_think_at) * 1000.0, 1)
+            if first_think_at is not None
+            else 0.0
+        )
+        _set_last_thinking(full_thinking, thinking_duration_ms if full_thinking else 0.0)
+        tokens_out = reported_tokens_out or estimate_stream_tokens(full_answer + " " + full_thinking)
+        tokens_per_sec = round(tokens_out / total_sec, 1) if tokens_out > 0 else 0.0
+        yield {
+            "type": "done",
+            "text": full_answer,
+            "thinking": full_thinking,
+            "thinking_duration_ms": thinking_duration_ms,
+            "tokens_out": tokens_out,
+            "ttft_ms": ttft_ms,
+            "tokens_per_sec": tokens_per_sec,
+        }
+    finally:
+        response.close()
+
+
+def _stream_ollama(
+    messages: List[dict],
+    *,
+    thinking_mode: str,
+    cancel_event=None,
+):
+    import json as _json
+    import time as _time
+
+    from helxai.providers.streaming import IncrementalThinkParser, estimate_stream_tokens
+
+    ollama_chat_url = _chat_url()
+    ollama_model = _normalize_model_name(os.getenv("OLLAMA_MODEL", "qwen2.5"))
+    suppress_thinking = thinking_mode == "off"
+    parser = IncrementalThinkParser(suppress_thinking=suppress_thinking)
+    chat_payload = {
+        "model": ollama_model,
+        "messages": messages,
+        "stream": True,
+        "options": dict(LFM_DEFAULT_SAMPLING),
+        "think": not suppress_thinking,
+    }
+
+    started = _time.perf_counter()
+    first_token_at: Optional[float] = None
+    first_think_at: Optional[float] = None
+    last_think_at: Optional[float] = None
+    answer_parts: List[str] = []
+    thinking_parts: List[str] = []
+    reported_tokens_out = 0
+
+    response = requests.post(
+        ollama_chat_url,
+        json=chat_payload,
+        timeout=60,
+        stream=True,
+    )
+    try:
+        response.raise_for_status()
+        for raw_line in response.iter_lines(decode_unicode=True):
+            if cancel_event is not None and cancel_event.is_set():
+                return
+            if not raw_line:
+                continue
+            line = raw_line.decode("utf-8", errors="ignore") if isinstance(raw_line, bytes) else str(raw_line)
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                frame = _json.loads(line)
+            except _json.JSONDecodeError:
+                continue
+            if not isinstance(frame, dict):
+                continue
+
+            msg = frame.get("message") or {}
+            if isinstance(msg, dict):
+                reasoning_delta = msg.get("thinking") or ""
+                if reasoning_delta and not suppress_thinking:
+                    now = _time.perf_counter()
+                    if first_token_at is None:
+                        first_token_at = now
+                    if first_think_at is None:
+                        first_think_at = now
+                    last_think_at = now
+                    text = str(reasoning_delta)
+                    thinking_parts.append(text)
+                    yield {"type": "thinking", "text": text}
+
+                content_delta = msg.get("content") or ""
+                if content_delta:
+                    for evt_type, evt_text in parser.feed(str(content_delta)):
+                        if not evt_text:
+                            continue
+                        now = _time.perf_counter()
+                        if first_token_at is None:
+                            first_token_at = now
+                        if evt_type == "thinking":
+                            if first_think_at is None:
+                                first_think_at = now
+                            last_think_at = now
+                            thinking_parts.append(evt_text)
+                        else:
+                            answer_parts.append(evt_text)
+                        yield {"type": evt_type, "text": evt_text}
+
+            if frame.get("eval_count"):
+                reported_tokens_out = int(frame["eval_count"])
+            if frame.get("done"):
+                break
+
+        if cancel_event is not None and cancel_event.is_set():
+            return
+
+        for evt_type, evt_text in parser.flush():
+            if not evt_text:
+                continue
+            now = _time.perf_counter()
+            if first_token_at is None:
+                first_token_at = now
+            if evt_type == "thinking":
+                if first_think_at is None:
+                    first_think_at = now
+                last_think_at = now
+                thinking_parts.append(evt_text)
+            else:
+                answer_parts.append(evt_text)
+            yield {"type": evt_type, "text": evt_text}
+
+        finished = _time.perf_counter()
+        full_answer = "".join(answer_parts).strip()
+        full_thinking = "".join(thinking_parts).strip()
+        total_sec = max(finished - started, 0.001)
+        ttft_ms = round(((first_token_at or finished) - started) * 1000.0, 1)
+        thinking_duration_ms = (
+            round(((last_think_at or finished) - first_think_at) * 1000.0, 1)
+            if first_think_at is not None
+            else 0.0
+        )
+        _set_last_thinking(full_thinking, thinking_duration_ms if full_thinking else 0.0)
+        tokens_out = reported_tokens_out or estimate_stream_tokens(full_answer + " " + full_thinking)
+        tokens_per_sec = round(tokens_out / total_sec, 1) if tokens_out > 0 else 0.0
+        yield {
+            "type": "done",
+            "text": full_answer,
+            "thinking": full_thinking,
+            "thinking_duration_ms": thinking_duration_ms,
+            "tokens_out": tokens_out,
+            "ttft_ms": ttft_ms,
+            "tokens_per_sec": tokens_per_sec,
+        }
+    finally:
+        response.close()
+
+
+def generate_stream(
+    prompt: str,
+    conversation_history: Optional[List[dict]] = None,
+    system_prompt: Optional[str] = None,
+    thinking_mode: Optional[str] = None,
+    cancel_event=None,
+):
+    """Stream tokens incrementally from llama-server (SSE) or Ollama (NDJSON)."""
+    clear_last_thinking()
+    effective_thinking = normalize_thinking_mode(thinking_mode or _ACTIVE_THINKING_MODE)
+    messages = _build_messages(
+        prompt,
+        conversation_history=conversation_history,
+        system_prompt=system_prompt,
+    )
+    local_base = _local_openai_base_url()
+    if local_base:
+        yield from _stream_local_openai(
+            local_base,
+            messages,
+            thinking_mode=effective_thinking,
+            cancel_event=cancel_event,
+        )
+        return
+    yield from _stream_ollama(
+        messages,
+        thinking_mode=effective_thinking,
+        cancel_event=cancel_event,
+    )
+
+
 def is_available() -> bool:
     local_base = _local_openai_base_url()
     if local_base:

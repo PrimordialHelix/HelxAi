@@ -395,6 +395,221 @@ class HelxHTTPRequestHandler(ServerRoutesMixin, ServerHelpersMixin, SimpleHTTPRe
             "messages": [user_entry, ai_entry],
         }
 
+    def _should_use_live_stream(
+        self,
+        user_message: str,
+        *,
+        mode: str = "normal",
+        web_search: bool = False,
+    ) -> bool:
+        """Return True when /api/chat/stream should stream tokens directly from ModelRouter."""
+        if not user_message:
+            return False
+        normalized_mode = str(mode or "normal").strip().lower()
+        if normalized_mode != "normal" or web_search:
+            return False
+        if getattr(self.handle_chat, "__func__", self.handle_chat) is not _ORIGINAL_HANDLE_CHAT:
+            return False
+        if (
+            getattr(self._cached_response, "__func__", self._cached_response)
+            is not _ORIGINAL_CACHED_RESPONSE
+        ):
+            return False
+        try:
+            from helxai.features.actions.local_actions import LocalActions
+
+            if LocalActions().detect(user_message) is not None:
+                return False
+        except Exception:
+            pass
+        return True
+
+    def stream_chat(
+        self,
+        user_message,
+        *,
+        conversation_id=None,
+        private_mode=False,
+        thinking_mode=None,
+        emit_event=None,
+    ):
+        """Stream live tokens from ModelRouter and persist the completed turn."""
+        import threading as _threading
+
+        if not user_message:
+            return {"error": "Message is required", "status": 400}
+
+        if thinking_mode is None:
+            saved = load_user_settings().get("settings", {})
+            raw_thinking = saved.get("thinking_mode", "auto")
+            if not saved.get("thinking_enabled", True):
+                raw_thinking = "off"
+        else:
+            raw_thinking = thinking_mode
+        effective_thinking = offline_model.normalize_thinking_mode(raw_thinking)
+        offline_model.set_active_thinking_mode(effective_thinking)
+
+        conversation = self._ensure_conversation(conversation_id, is_private=private_mode)
+        conversation_id = conversation["id"]
+        is_private = bool(private_mode or conversation.get("is_private", False))
+        request_id = str(uuid.uuid4())
+        brain = self._brain_for_conversation(conversation_id)
+        router = getattr(brain, "model_router", None) if brain is not None else None
+        if router is None or not hasattr(router, "generate_stream"):
+            return None
+
+        prior_messages = (
+            []
+            if is_private
+            else [
+                {
+                    "role": "user" if message.get("sender") == "user" else "assistant",
+                    "content": message.get("content", ""),
+                }
+                for message in conversation.get("messages", [])[-10:]
+            ]
+        )
+
+        cancel_event = _threading.Event()
+        turn_start = time.perf_counter()
+        first_token_at = None
+        thinking_started_at = None
+        thinking_parts = []
+        answer_parts = []
+        done_meta = {}
+
+        if emit_event is not None and not emit_event("status", {"message": "Streaming response..."}):
+            cancel_event.set()
+            return {"aborted": True}
+
+        stream = router.generate_stream(
+            user_message,
+            conversation_history=prior_messages,
+            thinking_mode=effective_thinking,
+            cancel_event=cancel_event,
+            log_response=not is_private,
+        )
+        try:
+            for event in stream:
+                evt_type = event.get("type")
+                if evt_type == "thinking":
+                    text = str(event.get("text") or "")
+                    if not text or effective_thinking == "off":
+                        continue
+                    now = time.perf_counter()
+                    if first_token_at is None:
+                        first_token_at = now
+                    if thinking_started_at is None:
+                        thinking_started_at = now
+                    thinking_parts.append(text)
+                    elapsed_think_ms = round((now - thinking_started_at) * 1000.0, 1)
+                    if emit_event is not None and not emit_event(
+                        "thinking",
+                        {
+                            "text": text,
+                            "incremental": True,
+                            "duration_ms": elapsed_think_ms,
+                            "mode": effective_thinking,
+                        },
+                    ):
+                        cancel_event.set()
+                        return {"aborted": True}
+                elif evt_type == "chunk":
+                    text = str(event.get("text") or "")
+                    if not text:
+                        continue
+                    if first_token_at is None:
+                        first_token_at = time.perf_counter()
+                    answer_parts.append(text)
+                    if emit_event is not None and not emit_event("chunk", text):
+                        cancel_event.set()
+                        return {"aborted": True}
+                elif evt_type == "done":
+                    done_meta = dict(event)
+                    break
+        finally:
+            cancel_event.set()
+            if hasattr(stream, "close"):
+                stream.close()
+
+        turn_elapsed_ms = max(1.0, (time.perf_counter() - turn_start) * 1000.0)
+        response_text = str(done_meta.get("text") or "".join(answer_parts)).strip()
+        thinking_text = (
+            str(done_meta.get("thinking") or "".join(thinking_parts)).strip()
+            if effective_thinking != "off"
+            else ""
+        )
+        thinking_duration_ms = float(done_meta.get("thinking_duration_ms") or 0.0)
+        provider_name = str(done_meta.get("provider") or getattr(router, "current_provider", "") or "normal")
+        if brain is not None:
+            brain.last_provider = provider_name
+
+        tokens_out = int(done_meta.get("tokens_out") or self.estimate_tokens(response_text))
+        total_sec = max(turn_elapsed_ms / 1000.0, 0.001)
+        tokens_per_sec = float(
+            done_meta.get("tokens_per_sec")
+            or (round(tokens_out / total_sec, 1) if tokens_out > 0 else 0.0)
+        )
+        measured_ttft = (
+            round((first_token_at - turn_start) * 1000.0, 1)
+            if first_token_at is not None
+            else round(turn_elapsed_ms, 1)
+        )
+        ttft_ms = float(done_meta.get("ttft_ms") or measured_ttft)
+        compute_mode = self._resolve_compute_mode(provider_name)
+        offline_model.clear_last_thinking()
+
+        user_entry = None
+        ai_entry = None
+        response_conversation = None
+        if self.conversation_store:
+            entries = self.conversation_store.append_turn(
+                conversation_id,
+                user_content=user_message,
+                ai_content=response_text,
+                model=self._normalize_model(provider_name),
+                provider=provider_name,
+            )
+            user_entry, ai_entry = entries if entries else (None, None)
+            response_conversation = self.conversation_store.get_conversation(conversation_id)
+        else:
+            user_entry = {"id": 1, "sender": "user", "content": user_message}
+            ai_entry = {"id": 2, "sender": "ai", "content": response_text}
+            response_conversation = {
+                "id": conversation_id,
+                "title": conversation.get("title", "Conversation"),
+                "messages": [user_entry, ai_entry],
+                "is_private": is_private,
+                "created_at": conversation.get("created_at", time.time()),
+            }
+
+        return {
+            "response": response_text,
+            "provider": provider_name,
+            "model": provider_name,
+            "mode": "normal",
+            "thinking_mode": effective_thinking,
+            "thinking_duration_ms": thinking_duration_ms,
+            "tokens_used": self.estimate_tokens(user_message + response_text),
+            "tokens_out": tokens_out,
+            "tokens_per_sec": tokens_per_sec,
+            "ttft_ms": ttft_ms,
+            "compute_mode": compute_mode,
+            "status": "success",
+            "web_search": False,
+            "request_id": request_id,
+            "route": [f"stream:{provider_name}"],
+            "latency_ms": round(turn_elapsed_ms, 1),
+            "thinking": thinking_text,
+            "profile": self._profile_payload(brain),
+            "conversation": response_conversation,
+            "messages": [user_entry, ai_entry],
+        }
+
+
+_ORIGINAL_HANDLE_CHAT = HelxHTTPRequestHandler.handle_chat
+_ORIGINAL_CACHED_RESPONSE = HelxHTTPRequestHandler._cached_response
+
 
 DEFAULT_HOST = "127.0.0.1"
 

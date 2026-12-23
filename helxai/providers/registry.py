@@ -510,6 +510,39 @@ class ProviderRegistry:
             thinking_mode=thinking_mode,
         )
 
+    def generate_stream(
+        self,
+        provider: str,
+        prompt: str,
+        *,
+        conversation_history: list[dict[str, Any]] | None = None,
+        system_prompt: str | None = None,
+        model: str | None = None,
+        base_url: str | None = None,
+        temperature: float = 0.2,
+        max_tokens: int = 1024,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        thinking_mode: str | None = None,
+        cancel_event: Any = None,
+    ):
+        """Stream a completion from the specified hosted provider."""
+        client = self.create_client(
+            provider,
+            model=model,
+            base_url=base_url,
+            timeout=timeout,
+        )
+        return client.generate_stream(
+            prompt,
+            conversation_history=conversation_history,
+            system_prompt=system_prompt,
+            model=model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            thinking_mode=thinking_mode,
+            cancel_event=cancel_event,
+        )
+
     def test_provider(self, provider: str, timeout: float = 8.0) -> dict[str, Any]:
         """Run a lightweight live connectivity check for a configured provider."""
         import time

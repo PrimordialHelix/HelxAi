@@ -627,6 +627,17 @@
           </label>
         </div>
 
+        <div class="runtime-install-banner" id="modelsRuntimeNotice" hidden>
+          <div class="kv-row">
+            <span class="mono" id="modelsRuntimeInstallLabel">Local runtime (llama-server) is not installed.</span>
+            <div class="inline-actions">
+              <button class="primary-btn" id="modelsInstallRuntimeBtn" type="button">Install Local Runtime</button>
+              <button class="stop-btn" id="modelsCancelRuntimeBtn" type="button" hidden>Cancel</button>
+            </div>
+          </div>
+          <div class="progress-track" id="modelsRuntimeProgressTrack" hidden><div class="progress-fill" id="modelsRuntimeProgressBar"></div></div>
+        </div>
+
         <div class="models-progress-banner" id="modelsProgressWrap" hidden>
           <div class="kv-row">
             <span class="mono" id="modelsProgressLabel">Downloading...</span>
@@ -738,6 +749,14 @@
               <h2 class="settings-card-title">Hardware &amp; Compute</h2>
               <div class="mono settings-readout" id="settingsHardwareReadout">Detecting hardware...</div>
               <div class="mono settings-readout" id="settingsRuntimeReadout">Checking local llama-server runtime...</div>
+              <div class="runtime-install-inline" id="settingsRuntimeInstallWrap" hidden>
+                <div class="inline-actions">
+                  <button class="primary-btn" id="settingsInstallRuntimeBtn" type="button">Install Local Runtime</button>
+                  <button class="stop-btn" id="settingsCancelRuntimeBtn" type="button" hidden>Cancel</button>
+                  <span class="mono muted-note" id="settingsRuntimeInstallLabel"></span>
+                </div>
+                <div class="progress-track" id="settingsRuntimeProgressTrack" hidden><div class="progress-fill" id="settingsRuntimeProgressBar"></div></div>
+              </div>
               <div class="form-grid">
                 <label class="form-field">
                   <span>GPU Mode</span>
@@ -840,6 +859,13 @@
                     <option value="serper">Serper</option>
                     <option value="brave">Brave</option>
                     <option value="html">HTML Fallback</option>
+                  </select>
+                </label>
+                <label class="form-field">
+                  <span>Adaptive Model Switching</span>
+                  <select id="setAdaptiveModelSwitch">
+                    <option value="off">Off - Suggest only</option>
+                    <option value="on">On - Auto-switch</option>
                   </select>
                 </label>
                 <label class="form-toggle">

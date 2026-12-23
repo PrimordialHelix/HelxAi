@@ -268,6 +268,18 @@
     setContextLimit: document.getElementById("setContextLimit"),
     settingsHardwareReadout: document.getElementById("settingsHardwareReadout"),
     settingsRuntimeReadout: document.getElementById("settingsRuntimeReadout"),
+    settingsRuntimeInstallWrap: document.getElementById("settingsRuntimeInstallWrap"),
+    settingsInstallRuntimeBtn: document.getElementById("settingsInstallRuntimeBtn"),
+    settingsCancelRuntimeBtn: document.getElementById("settingsCancelRuntimeBtn"),
+    settingsRuntimeInstallLabel: document.getElementById("settingsRuntimeInstallLabel"),
+    settingsRuntimeProgressTrack: document.getElementById("settingsRuntimeProgressTrack"),
+    settingsRuntimeProgressBar: document.getElementById("settingsRuntimeProgressBar"),
+    modelsRuntimeNotice: document.getElementById("modelsRuntimeNotice"),
+    modelsRuntimeInstallLabel: document.getElementById("modelsRuntimeInstallLabel"),
+    modelsInstallRuntimeBtn: document.getElementById("modelsInstallRuntimeBtn"),
+    modelsCancelRuntimeBtn: document.getElementById("modelsCancelRuntimeBtn"),
+    modelsRuntimeProgressTrack: document.getElementById("modelsRuntimeProgressTrack"),
+    modelsRuntimeProgressBar: document.getElementById("modelsRuntimeProgressBar"),
     setGpuMode: document.getElementById("setGpuMode"),
     setCpuThreads: document.getElementById("setCpuThreads"),
     setCtxSize: document.getElementById("setCtxSize"),
@@ -285,6 +297,7 @@
     backendTestResult: document.getElementById("backendTestResult"),
     settingsModelsDirReadout: document.getElementById("settingsModelsDirReadout"),
     setSearchProvider: document.getElementById("setSearchProvider"),
+    setAdaptiveModelSwitch: document.getElementById("setAdaptiveModelSwitch"),
     setThinkingEnabled: document.getElementById("setThinkingEnabled"),
     setVoiceEnabled: document.getElementById("setVoiceEnabled"),
     settingsVoiceReadout: document.getElementById("settingsVoiceReadout"),
@@ -969,17 +982,22 @@
     }
   }
 
-  function buildThinkingAccordion(thinkingText, durationMs) {
+  function buildThinkingAccordion(thinkingText, durationMs, isStreaming) {
     const clean = String(thinkingText || "").trim();
     if (!clean) {
       return null;
     }
     const details = document.createElement("details");
     details.className = "thinking-accordion";
+    if (isStreaming) {
+      details.open = true;
+    }
 
     const summary = document.createElement("summary");
     const secs = Number(durationMs || 0) > 0 ? (Number(durationMs) / 1000).toFixed(1) : "0.0";
-    summary.textContent = "Thought for " + secs + "s";
+    summary.textContent = isStreaming
+      ? "Thinking... " + secs + "s"
+      : "Thought for " + secs + "s";
     details.appendChild(summary);
 
     const body = document.createElement("pre");
@@ -987,6 +1005,24 @@
     body.textContent = clean;
     details.appendChild(body);
     return details;
+  }
+
+  function updateThinkingAccordion(details, thinkingText, durationMs, isStreaming) {
+    if (!details) {
+      return;
+    }
+    const summary = details.querySelector("summary");
+    const body = details.querySelector(".thinking-accordion-body");
+    const secs = Number(durationMs || 0) > 0 ? (Number(durationMs) / 1000).toFixed(1) : "0.0";
+    if (summary) {
+      summary.textContent = isStreaming
+        ? "Thinking... " + secs + "s"
+        : "Thought for " + secs + "s";
+    }
+    if (body) {
+      body.textContent = String(thinkingText || "").trim();
+      body.scrollTop = body.scrollHeight;
+    }
   }
 
   function buildTelemetryFooter(meta) {
@@ -1010,6 +1046,146 @@
     footer.className = "reply-telemetry";
     footer.textContent = parts.join(" · ");
     return footer;
+  }
+
+  function buildAdaptiveChip(decision) {
+    if (!decision || typeof decision !== "object") {
+      return null;
+    }
+    const rec = decision.recommended_switch;
+    const reason = String(decision.reason || "").trim();
+    if (!rec && (!reason || !reason.startsWith("Auto:"))) {
+      return null;
+    }
+    const chip = document.createElement("div");
+    chip.className = "adaptive-chip";
+
+    const label = document.createElement("span");
+    const parts = [];
+    if (reason) {
+      parts.push(reason);
+    }
+    if (rec && rec.name) {
+      parts.push("Better fit: " + rec.name);
+    }
+    label.textContent = parts.join(" · ");
+    chip.appendChild(label);
+
+    if (rec && rec.id) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "micro-btn";
+      btn.textContent = "Switch";
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        btn.textContent = "Switching...";
+        try {
+          if (rec.kind === "cloud" && rec.provider) {
+            await apiJson("/api/settings", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ preferred_provider: rec.provider }),
+            });
+            btn.textContent = "Switched";
+          } else {
+            await activateLocalModel(rec.id);
+            btn.textContent = "Switched";
+          }
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = "Switch";
+          showError("Could not switch model: " + err.message);
+        }
+      });
+      chip.appendChild(btn);
+    }
+    return chip;
+  }
+
+  function buildToolStepCard(step) {
+    if (!step || typeof step !== "object") {
+      return null;
+    }
+    const details = document.createElement("details");
+    details.className = "tool-step-card";
+    const summary = document.createElement("summary");
+    const statusLabel = step.ok ? "ok" : "error";
+    const dur = typeof step.duration_ms === "number" ? step.duration_ms.toFixed(1) + " ms" : "0 ms";
+    summary.textContent =
+      "Step " + String(step.step || 1) + ": " + String(step.tool || "tool") + " · " + dur + " · " + statusLabel;
+    details.appendChild(summary);
+    if (step.preview) {
+      const pre = document.createElement("pre");
+      pre.className = "tool-step-preview";
+      pre.textContent = String(step.preview);
+      details.appendChild(pre);
+    }
+    return details;
+  }
+
+  function buildToolApprovalCard(pending) {
+    if (!pending || !pending.approval_id) {
+      return null;
+    }
+    const card = document.createElement("div");
+    card.className = "tool-approval-card";
+
+    const title = document.createElement("div");
+    title.className = "mono";
+    title.textContent = "Approval required: " + String(pending.tool || "mutating tool");
+    card.appendChild(title);
+
+    const argsPre = document.createElement("pre");
+    argsPre.className = "tool-step-preview";
+    argsPre.textContent = JSON.stringify(pending.arguments || {}, null, 2);
+    card.appendChild(argsPre);
+
+    const actions = document.createElement("div");
+    actions.className = "inline-actions";
+    const approveBtn = document.createElement("button");
+    approveBtn.type = "button";
+    approveBtn.className = "primary-btn";
+    approveBtn.textContent = "Approve";
+
+    const rejectBtn = document.createElement("button");
+    rejectBtn.type = "button";
+    rejectBtn.className = "stop-btn";
+    rejectBtn.textContent = "Reject";
+
+    const statusSpan = document.createElement("span");
+    statusSpan.className = "mono muted-note";
+
+    const resolveDecision = async (approved) => {
+      approveBtn.disabled = true;
+      rejectBtn.disabled = true;
+      statusSpan.textContent = approved ? "Executing..." : "Rejecting...";
+      try {
+        const res = await apiJson("/api/agent/tool-approve", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ approval_id: pending.approval_id, approved }),
+        });
+        statusSpan.textContent = res.approved
+          ? "Executed (" + String(res.status || "ok") + ")"
+          : "Rejected";
+        if (res.step) {
+          const stepNode = buildToolStepCard(res.step);
+          if (stepNode) {
+            card.appendChild(stepNode);
+          }
+        }
+      } catch (err) {
+        statusSpan.textContent = "Failed: " + err.message;
+      }
+    };
+
+    approveBtn.addEventListener("click", () => resolveDecision(true));
+    rejectBtn.addEventListener("click", () => resolveDecision(false));
+    actions.appendChild(approveBtn);
+    actions.appendChild(rejectBtn);
+    actions.appendChild(statusSpan);
+    card.appendChild(actions);
+    return card;
   }
 
   function buildTraceBlock(meta) {
@@ -1745,6 +1921,9 @@
     dom.setOllamaUrl.value = settings.ollama_base_url || "";
     dom.setSearchProvider.value = settings.search_provider || "auto";
     dom.setThinkingEnabled.checked = state.thinkingEnabled;
+    if (dom.setAdaptiveModelSwitch) {
+      dom.setAdaptiveModelSwitch.value = s.adaptive_model_switch ? "on" : "off";
+    }
     dom.setVoiceEnabled.checked = state.voiceEnabled;
   }
 
@@ -2023,6 +2202,9 @@
         ollama_base_url: dom.setOllamaUrl.value.trim(),
         search_provider: dom.setSearchProvider.value,
         thinking_enabled: dom.setThinkingEnabled.checked,
+        adaptive_model_switch: dom.setAdaptiveModelSwitch
+          ? dom.setAdaptiveModelSwitch.value === "on"
+          : false,
         thinking_mode: dom.setThinkingEnabled.checked
           ? state.lastActiveThinkingMode || "auto"
           : "off",
@@ -2219,8 +2401,41 @@
     const docsContext = buildDocsContextBlock(text);
     const outgoingMessage = docsContext ? docsContext + "User message:\n" + text : text;
     let accumulated = "";
+    let thinkingAccumulated = "";
     let thinkingNode = null;
+    let thinkingStartedAt = null;
+    let thinkingDurationMs = 0;
+    let thinkingFinalized = false;
     let donePayload = null;
+    const streamStartedAt = performance.now();
+    let firstTokenAt = null;
+    const liveTelemetryNode = document.createElement("div");
+    liveTelemetryNode.className = "reply-telemetry is-streaming";
+    liveTelemetryNode.textContent = "Waiting for first token...";
+    assistantNode.article.appendChild(liveTelemetryNode);
+
+    const updateLiveTelemetry = () => {
+      const combined = (accumulated + " " + thinkingAccumulated).trim();
+      const approxTokens = combined
+        ? Math.max(combined.split(/\s+/).length, Math.floor(combined.length / 4))
+        : 0;
+      const elapsedSec = Math.max((performance.now() - streamStartedAt) / 1000, 0.05);
+      const parts = [];
+      if (approxTokens > 0) {
+        parts.push((approxTokens / elapsedSec).toFixed(1) + " tok/s");
+      }
+      if (firstTokenAt !== null) {
+        parts.push(((firstTokenAt - streamStartedAt) / 1000).toFixed(1) + "s TTFT");
+      }
+      parts.push("Streaming...");
+      liveTelemetryNode.textContent = parts.join(" · ");
+      if (thinkingNode && !thinkingFinalized && thinkingStartedAt !== null) {
+        const liveThinkMs = performance.now() - thinkingStartedAt;
+        updateThinkingAccordion(thinkingNode, thinkingAccumulated, liveThinkMs, true);
+      }
+    };
+    const liveTelemetryTimer = setInterval(updateLiveTelemetry, 250);
+
     const effectiveMode = state.persona === "Planner" ? "planner" : state.mode;
     const effectiveThinkingMode =
       state.thinkingMode === "off"
@@ -2274,27 +2489,70 @@
         for (const block of parts) {
           parseSseBlock(block, (eventName, payload) => {
             if (eventName === "thinking") {
-              const thinkText =
-                payload && typeof payload === "object"
-                  ? String(payload.text || "")
-                  : String(payload || "");
-              const thinkMs =
-                payload && typeof payload === "object" ? Number(payload.duration_ms || 0) : 0;
+              const isObj = payload && typeof payload === "object";
+              const thinkText = isObj ? String(payload.text || "") : String(payload || "");
+              const isIncremental = Boolean(isObj && payload.incremental);
+              const thinkMs = isObj ? Number(payload.duration_ms || 0) : 0;
               if (thinkText && effectiveThinkingMode !== "off") {
-                const nextAcc = buildThinkingAccordion(thinkText, thinkMs);
-                if (nextAcc) {
-                  if (thinkingNode) {
-                    assistantNode.article.replaceChild(nextAcc, thinkingNode);
-                  } else {
-                    assistantNode.article.insertBefore(nextAcc, assistantNode.body);
-                  }
-                  thinkingNode = nextAcc;
+                if (firstTokenAt === null) {
+                  firstTokenAt = performance.now();
                 }
+                if (thinkingStartedAt === null) {
+                  thinkingStartedAt = performance.now();
+                }
+                thinkingAccumulated = isIncremental
+                  ? thinkingAccumulated + thinkText
+                  : thinkText;
+                thinkingDurationMs = thinkMs || performance.now() - thinkingStartedAt;
+                if (!thinkingNode) {
+                  thinkingNode = buildThinkingAccordion(
+                    thinkingAccumulated,
+                    thinkingDurationMs,
+                    isIncremental
+                  );
+                  if (thinkingNode) {
+                    assistantNode.article.insertBefore(thinkingNode, assistantNode.body);
+                  }
+                } else {
+                  updateThinkingAccordion(
+                    thinkingNode,
+                    thinkingAccumulated,
+                    thinkingDurationMs,
+                    isIncremental
+                  );
+                }
+                updateLiveTelemetry();
               }
               scrollToBottom();
             } else if (eventName === "chunk") {
-              accumulated += typeof payload === "string" ? payload : String(payload || "");
-              renderSafeMarkdown(assistantNode.body, accumulated);
+              const piece = typeof payload === "string" ? payload : String(payload || "");
+              if (piece) {
+                if (firstTokenAt === null) {
+                  firstTokenAt = performance.now();
+                }
+                if (thinkingNode && !thinkingFinalized) {
+                  thinkingFinalized = true;
+                  const finalThinkMs =
+                    thinkingDurationMs ||
+                    (thinkingStartedAt !== null ? performance.now() - thinkingStartedAt : 0);
+                  updateThinkingAccordion(thinkingNode, thinkingAccumulated, finalThinkMs, false);
+                }
+                accumulated += piece;
+                renderSafeMarkdown(assistantNode.body, accumulated);
+                updateLiveTelemetry();
+              }
+              scrollToBottom();
+            } else if (eventName === "tool_step") {
+              const stepNode = buildToolStepCard(payload);
+              if (stepNode) {
+                assistantNode.article.insertBefore(stepNode, assistantNode.body);
+              }
+              scrollToBottom();
+            } else if (eventName === "tool_approval_required") {
+              const approvalNode = buildToolApprovalCard(payload);
+              if (approvalNode) {
+                assistantNode.article.appendChild(approvalNode);
+              }
               scrollToBottom();
             } else if (eventName === "done") {
               donePayload = payload;
@@ -2314,16 +2572,27 @@
         });
       }
 
+      if (liveTelemetryNode.parentNode) {
+        liveTelemetryNode.parentNode.removeChild(liveTelemetryNode);
+      }
+
       if (donePayload) {
         const finalResponse = donePayload.response || accumulated;
-        if (!thinkingNode && effectiveThinkingMode !== "off" && donePayload.thinking) {
-          const fallbackAcc = buildThinkingAccordion(
-            donePayload.thinking,
-            donePayload.thinking_duration_ms
-          );
-          if (fallbackAcc) {
-            assistantNode.article.insertBefore(fallbackAcc, assistantNode.body);
-            thinkingNode = fallbackAcc;
+        const finalThinking = donePayload.thinking || thinkingAccumulated;
+        const finalThinkMs = Number(
+          donePayload.thinking_duration_ms ||
+            thinkingDurationMs ||
+            (thinkingStartedAt !== null ? performance.now() - thinkingStartedAt : 0)
+        );
+        if (effectiveThinkingMode !== "off" && finalThinking) {
+          if (!thinkingNode) {
+            const fallbackAcc = buildThinkingAccordion(finalThinking, finalThinkMs, false);
+            if (fallbackAcc) {
+              assistantNode.article.insertBefore(fallbackAcc, assistantNode.body);
+              thinkingNode = fallbackAcc;
+            }
+          } else {
+            updateThinkingAccordion(thinkingNode, finalThinking, finalThinkMs, false);
           }
         }
         renderSafeMarkdown(assistantNode.body, finalResponse);
@@ -2342,6 +2611,10 @@
         });
         if (telemetryFooter) {
           assistantNode.article.appendChild(telemetryFooter);
+        }
+        const adaptiveChip = buildAdaptiveChip(donePayload.adaptive_decision);
+        if (adaptiveChip) {
+          assistantNode.article.appendChild(adaptiveChip);
         }
 
         if (typeof donePayload.tokens_used === "number") {
@@ -2363,7 +2636,13 @@
         }
       }
     } catch (err) {
+      if (liveTelemetryNode.parentNode) {
+        liveTelemetryNode.parentNode.removeChild(liveTelemetryNode);
+      }
       if (err && err.name === "AbortError") {
+        if (thinkingNode && !thinkingFinalized) {
+          updateThinkingAccordion(thinkingNode, thinkingAccumulated, thinkingDurationMs, false);
+        }
         const stoppedText = accumulated
           ? accumulated + "\n\n[Generation stopped]"
           : "[Generation stopped]";
@@ -2374,6 +2653,7 @@
         renderSafeMarkdown(assistantNode.body, "Error: " + message);
       }
     } finally {
+      clearInterval(liveTelemetryTimer);
       state.abortController = null;
       setStreaming(false);
       dom.promptInput.focus();
@@ -2450,15 +2730,140 @@
     }
   }
 
-  async function refreshRuntimeStatus() {
-    if (!dom.settingsRuntimeReadout) {
+  let runtimeInstallPoller = null;
+
+  function renderRuntimeInstallStatus(status, binaryFound) {
+    const st = status || {};
+    const installState = String(st.state || "idle");
+    const active = installState === "checking" || installState === "downloading" || installState === "extracting";
+    const found = Boolean(binaryFound || st.binary_found || installState === "installed");
+    const pct = Math.max(0, Math.min(100, Number(st.progress || 0)));
+    const showControls = !found || active || installState === "error";
+
+    let statusText = "Local runtime (llama-server) is not installed.";
+    if (active) {
+      statusText = (st.message || "Installing llama-server...") + (pct > 0 ? " " + pct.toFixed(0) + "%" : "");
+    } else if (installState === "installed") {
+      statusText = st.message || "llama-server installed.";
+    } else if (installState === "cancelled") {
+      statusText = "Runtime installation cancelled.";
+    } else if (installState === "error") {
+      statusText = "Install failed: " + (st.error || "Unknown error");
+    }
+
+    if (dom.modelsRuntimeNotice) {
+      dom.modelsRuntimeNotice.hidden = !showControls;
+    }
+    if (dom.modelsRuntimeInstallLabel) {
+      dom.modelsRuntimeInstallLabel.textContent = statusText;
+    }
+    if (dom.modelsInstallRuntimeBtn) {
+      dom.modelsInstallRuntimeBtn.hidden = active || found;
+      dom.modelsInstallRuntimeBtn.disabled = active;
+    }
+    if (dom.modelsCancelRuntimeBtn) {
+      dom.modelsCancelRuntimeBtn.hidden = !active;
+    }
+    if (dom.modelsRuntimeProgressTrack) {
+      dom.modelsRuntimeProgressTrack.hidden = !active;
+    }
+    if (dom.modelsRuntimeProgressBar) {
+      dom.modelsRuntimeProgressBar.style.width = pct + "%";
+    }
+
+    if (dom.settingsRuntimeInstallWrap) {
+      dom.settingsRuntimeInstallWrap.hidden = !showControls;
+    }
+    if (dom.settingsRuntimeInstallLabel) {
+      dom.settingsRuntimeInstallLabel.textContent = active || installState === "error" || installState === "cancelled" ? statusText : "";
+    }
+    if (dom.settingsInstallRuntimeBtn) {
+      dom.settingsInstallRuntimeBtn.hidden = active || found;
+      dom.settingsInstallRuntimeBtn.disabled = active;
+    }
+    if (dom.settingsCancelRuntimeBtn) {
+      dom.settingsCancelRuntimeBtn.hidden = !active;
+    }
+    if (dom.settingsRuntimeProgressTrack) {
+      dom.settingsRuntimeProgressTrack.hidden = !active;
+    }
+    if (dom.settingsRuntimeProgressBar) {
+      dom.settingsRuntimeProgressBar.style.width = pct + "%";
+    }
+  }
+
+  function stopRuntimeInstallPoller() {
+    if (runtimeInstallPoller !== null) {
+      clearInterval(runtimeInstallPoller);
+      runtimeInstallPoller = null;
+    }
+  }
+
+  function startRuntimeInstallPoller() {
+    if (runtimeInstallPoller !== null) {
       return;
     }
+    runtimeInstallPoller = setInterval(async () => {
+      try {
+        const st = await apiJson("/api/runtime/install/status");
+        renderRuntimeInstallStatus(st, st.binary_found);
+        const active =
+          st.state === "checking" || st.state === "downloading" || st.state === "extracting";
+        if (!active) {
+          stopRuntimeInstallPoller();
+          if (st.state === "installed") {
+            await refreshRuntimeStatus();
+            await refreshModels();
+          }
+        }
+      } catch (_err) {
+        stopRuntimeInstallPoller();
+      }
+    }, 700);
+  }
+
+  async function startRuntimeInstall() {
+    hideError();
     try {
-      const rt = await apiJson("/api/runtime/status");
+      const st = await apiJson("/api/runtime/install", { method: "POST" });
+      renderRuntimeInstallStatus(st, false);
+      startRuntimeInstallPoller();
+    } catch (err) {
+      showError("Could not start runtime install: " + err.message);
+    }
+  }
+
+  async function cancelRuntimeInstall() {
+    try {
+      const st = await apiJson("/api/runtime/install/cancel", { method: "POST" });
+      stopRuntimeInstallPoller();
+      renderRuntimeInstallStatus(st, st.binary_found);
+    } catch (err) {
+      showError("Could not cancel runtime install: " + err.message);
+    }
+  }
+
+  async function refreshRuntimeStatus() {
+    try {
+      const [rt, installStatus] = await Promise.all([
+        apiJson("/api/runtime/status"),
+        apiJson("/api/runtime/install/status").catch(() => null),
+      ]);
+      renderRuntimeInstallStatus(installStatus, rt.binary_found);
+      if (
+        installStatus &&
+        (installStatus.state === "checking" ||
+          installStatus.state === "downloading" ||
+          installStatus.state === "extracting")
+      ) {
+        startRuntimeInstallPoller();
+      }
+      if (!dom.settingsRuntimeReadout) {
+        return;
+      }
       if (!rt.binary_found) {
         dom.settingsRuntimeReadout.textContent =
-          "Local runtime: llama-server not installed. Install with: winget install llama.cpp";
+          "Local runtime: llama-server not installed. Click Install Local Runtime below.";
         return;
       }
       if (rt.running) {
@@ -2482,7 +2887,9 @@
           "m";
       }
     } catch (_err) {
-      dom.settingsRuntimeReadout.textContent = "Local runtime status unavailable.";
+      if (dom.settingsRuntimeReadout) {
+        dom.settingsRuntimeReadout.textContent = "Local runtime status unavailable.";
+      }
     }
   }
 
@@ -3377,6 +3784,18 @@
   });
 
   dom.redetectHwBtn.addEventListener("click", refreshHardware);
+  if (dom.modelsInstallRuntimeBtn) {
+    dom.modelsInstallRuntimeBtn.addEventListener("click", startRuntimeInstall);
+  }
+  if (dom.modelsCancelRuntimeBtn) {
+    dom.modelsCancelRuntimeBtn.addEventListener("click", cancelRuntimeInstall);
+  }
+  if (dom.settingsInstallRuntimeBtn) {
+    dom.settingsInstallRuntimeBtn.addEventListener("click", startRuntimeInstall);
+  }
+  if (dom.settingsCancelRuntimeBtn) {
+    dom.settingsCancelRuntimeBtn.addEventListener("click", cancelRuntimeInstall);
+  }
 
   dom.runHealthCheckBtn.addEventListener("click", async () => {
     dom.healthCheckResult.textContent = "Checking...";

@@ -4,6 +4,12 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlparse
 
+from helxai.brain.adaptive_router import (
+    evaluate_adaptive_route,
+    load_adaptive_model_switch,
+    save_adaptive_model_switch,
+)
+from helxai.brain.tool_loop import build_tool_catalog, get_tool_loop_manager
 from helxai.core.config import load_user_settings, save_user_settings
 from helxai.core.hardware import get_hardware_profile
 from helxai.core.updates import check_for_updates
@@ -16,6 +22,7 @@ from helxai.features.speech.text_to_speech import speak_text
 from helxai.features.tools.google_search import search_google
 from helxai.providers.local_runtime import get_local_runtime_manager
 from helxai.providers.registry import ProviderRegistry
+from helxai.providers.runtime_installer import get_runtime_installer
 
 
 class ServerRoutesMixin:
@@ -28,6 +35,37 @@ class ServerRoutesMixin:
     provider_registry_instance = None
     local_runtime_instance = None
     mcp_store_instance = None
+
+    def _compute_adaptive_decision(self, user_message, *, mode="normal", thinking_mode=None):
+        try:
+            model_status = self._get_model_manager().get_status()
+            installed_models = [m for m in model_status.get("models", []) if m.get("installed")]
+            active_model_id = model_status.get("active_model")
+        except Exception:
+            installed_models = []
+            active_model_id = None
+        try:
+            configured_providers = [
+                p for p in self._get_provider_registry().list_providers() if p.get("configured")
+            ]
+        except Exception:
+            configured_providers = []
+
+        decision = evaluate_adaptive_route(
+            user_message,
+            thinking_mode=thinking_mode or "auto",
+            mode=str(mode or "normal"),
+            installed_models=installed_models,
+            configured_providers=configured_providers,
+            active_model_id=active_model_id,
+        )
+        switched = decision.get("switched_to")
+        if isinstance(switched, dict) and switched.get("kind") == "local" and switched.get("id"):
+            try:
+                self._get_model_manager().select_model(switched["id"])
+            except Exception:
+                decision["switched_to"] = None
+        return decision
 
     @classmethod
     def _get_code_workspace(cls):
@@ -248,6 +286,8 @@ class ServerRoutesMixin:
 
         if parsed_path.path == "/api/settings":
             payload = load_user_settings()
+            if isinstance(payload.get("settings"), dict):
+                payload["settings"]["adaptive_model_switch"] = load_adaptive_model_switch()
             registry = self._get_provider_registry()
             masked = dict(payload.get("api_keys", {}))
             masked.update(registry.get_masked_secrets())
@@ -261,6 +301,10 @@ class ServerRoutesMixin:
 
         if parsed_path.path == "/api/runtime/status":
             self._send_json(self._get_local_runtime().get_status())
+            return
+
+        if parsed_path.path == "/api/runtime/install/status":
+            self._send_json(get_runtime_installer().get_status())
             return
 
         if parsed_path.path == "/api/updates/check":
@@ -420,19 +464,30 @@ class ServerRoutesMixin:
                     len(user_message),
                 )
 
+                adaptive_decision = self._compute_adaptive_decision(
+                    user_message,
+                    mode=mode,
+                    thinking_mode=thinking_mode,
+                )
+                effective_thinking = (
+                    adaptive_decision["thinking_mode"]
+                    if (thinking_mode is None or str(thinking_mode).strip().lower() == "auto")
+                    else thinking_mode
+                )
                 result = self.handle_chat(
                     user_message,
                     conversation_id=conversation_id,
                     private_mode=requested_private,
                     web_search=web_search,
                     mode=mode,
-                    thinking_mode=thinking_mode,
+                    thinking_mode=effective_thinking,
                 )
 
                 if "error" in result:
                     self._send_json(result, status=result.get("status", 400))
                     return
 
+                result["adaptive_decision"] = adaptive_decision
                 self._send_json(result)
             except ValueError as error:
                 self._send_json({"error": str(error)}, status=400)
@@ -473,6 +528,98 @@ class ServerRoutesMixin:
                     len(user_message),
                 )
 
+                adaptive_decision = self._compute_adaptive_decision(
+                    user_message,
+                    mode=mode,
+                    thinking_mode=thinking_mode,
+                )
+                effective_thinking = (
+                    adaptive_decision["thinking_mode"]
+                    if (thinking_mode is None or str(thinking_mode).strip().lower() == "auto")
+                    else thinking_mode
+                )
+                norm_mode = str(mode or "normal").strip().lower()
+                approval_mode = str(data.get("approval_mode") or "ask").strip().lower()
+
+                if norm_mode in {"agent", "code"}:
+                    if not self._write_sse_event("status", {"message": "Running agent tools..."}):
+                        return
+                    workspace = self._get_code_workspace() if norm_mode == "code" else None
+                    catalog = build_tool_catalog(
+                        norm_mode,
+                        workspace=workspace,
+                        mcp_store=self._get_mcp_store(),
+                    )
+                    brain = self._brain_for_conversation(conversation_id or "agent")
+                    router = getattr(brain, "model_router", None) if brain is not None else None
+
+                    def _loop_generate(_prompt, history):
+                        if router is not None and hasattr(router, "generate"):
+                            reply, _prov, _tok = router.generate(
+                                _prompt,
+                                conversation_history=history,
+                                log_response=not requested_private,
+                            )
+                            return str(reply or "")
+                        fallback = self.handle_chat(
+                            _prompt,
+                            conversation_id=conversation_id,
+                            private_mode=requested_private,
+                            mode="normal",
+                            thinking_mode=effective_thinking,
+                        )
+                        return str(fallback.get("response") or "")
+
+                    loop_res = get_tool_loop_manager().run(
+                        user_message,
+                        generate_fn=_loop_generate,
+                        catalog=catalog,
+                        approval_mode=approval_mode,
+                        on_event=self._write_sse_event,
+                    )
+                    response_text = str(loop_res.get("response") or "")
+                    if response_text:
+                        if not self._write_sse_event("chunk", response_text):
+                            return
+                    done_payload = {
+                        "response": response_text,
+                        "status": "success",
+                        "mode": norm_mode,
+                        "thinking_mode": effective_thinking,
+                        "adaptive_decision": adaptive_decision,
+                        "tool_steps": loop_res.get("steps", []),
+                        "pending_approval": loop_res.get("pending_approval"),
+                        "provider": getattr(router, "current_provider", "agent") or "agent",
+                        "route": [f"tool_loop:{norm_mode}"],
+                    }
+                    self._write_sse_event("done", done_payload)
+                    self.close_connection = True
+                    return
+
+                if self._should_use_live_stream(
+                    user_message,
+                    mode=mode,
+                    web_search=web_search,
+                ):
+                    live_result = self.stream_chat(
+                        user_message,
+                        conversation_id=conversation_id,
+                        private_mode=requested_private,
+                        thinking_mode=effective_thinking,
+                        emit_event=self._write_sse_event,
+                    )
+                    if live_result is not None:
+                        if live_result.get("aborted"):
+                            self.close_connection = True
+                            return
+                        if "error" in live_result:
+                            self._send_json(live_result, status=live_result.get("status", 400))
+                            return
+                        live_result["adaptive_decision"] = adaptive_decision
+                        self._write_sse_event("done", live_result)
+                        self.close_connection = True
+                        return
+
                 result = self.handle_chat(
                     user_message,
                     conversation_id=conversation_id,
@@ -480,13 +627,14 @@ class ServerRoutesMixin:
                     web_search=web_search,
                     stream=True,
                     mode=mode,
-                    thinking_mode=thinking_mode,
+                    thinking_mode=effective_thinking,
                 )
 
                 if "error" in result:
                     self._send_json(result, status=result.get("status", 400))
                     return
 
+                result["adaptive_decision"] = adaptive_decision
                 if not self._write_sse_event("status", {"message": "Streaming response..."}):
                     return
                 thinking_text = str(result.get("thinking") or "").strip()
@@ -545,14 +693,40 @@ class ServerRoutesMixin:
             try:
                 data = self._read_json_body()
                 payload = save_user_settings(data)
+                if "adaptive_model_switch" in data:
+                    adaptive_enabled = save_adaptive_model_switch(
+                        bool(data.get("adaptive_model_switch"))
+                    )
+                else:
+                    adaptive_enabled = load_adaptive_model_switch()
             except ValueError as error:
                 self._send_json({"error": str(error)}, status=400)
                 return
+            if isinstance(payload.get("settings"), dict):
+                payload["settings"]["adaptive_model_switch"] = adaptive_enabled
             registry = self._get_provider_registry()
             masked = dict(payload.get("api_keys", {}))
             masked.update(registry.get_masked_secrets())
             payload["api_keys"] = masked
             self._send_json(payload)
+            return
+
+        if parsed_path.path == "/api/agent/tool-approve":
+            try:
+                data = self._read_json_body()
+                approval_id = str(data.get("approval_id") or "").strip()
+                approved = bool(data.get("approved", False))
+                outcome = get_tool_loop_manager().resolve_approval(
+                    approval_id,
+                    approved=approved,
+                )
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            except KeyError as error:
+                self._send_json({"error": str(error)}, status=404)
+                return
+            self._send_json(outcome)
             return
 
         if parsed_path.path == "/api/settings/api-keys":
@@ -631,6 +805,17 @@ class ServerRoutesMixin:
                 self._send_json({"path": picked, "cancelled": False})
             else:
                 self._send_json({"path": "", "cancelled": True})
+            return
+
+        if parsed_path.path == "/api/runtime/install":
+            self._drain_request_body()
+            status = get_runtime_installer().start_install()
+            self._send_json(status, status=202)
+            return
+
+        if parsed_path.path == "/api/runtime/install/cancel":
+            self._drain_request_body()
+            self._send_json(get_runtime_installer().cancel_install())
             return
 
         if (
