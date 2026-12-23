@@ -44,6 +44,8 @@
     remoteSearchResults: null,
     settingsTab: "general",
     inspectorOpen: false,
+    docsOpen: false,
+    attachedDocs: [],
     providersList: [],
     lastStatus: null,
     refreshing: false,
@@ -68,7 +70,8 @@
     apiKeysStatusNote: document.getElementById("apiKeysStatusNote"),
     topTabs: Array.from(document.querySelectorAll(".top-tab")),
     themeToggleBtn: document.getElementById("themeToggleBtn"),
-    themeIconText: document.getElementById("themeIconText"),
+    themeIconSun: document.getElementById("themeIconSun"),
+    themeIconMoon: document.getElementById("themeIconMoon"),
     downloadsBtn: document.getElementById("downloadsBtn"),
     downloadsBadge: document.getElementById("downloadsBadge"),
     downloadsPopover: document.getElementById("downloadsPopover"),
@@ -160,6 +163,16 @@
     voiceLabel: document.getElementById("voiceLabel"),
     thinkToggleBtn: document.getElementById("thinkToggleBtn"),
     thinkLevelSelect: document.getElementById("thinkLevelSelect"),
+    docsToggleBtn: document.getElementById("docsToggleBtn"),
+    docsBadgeCount: document.getElementById("docsBadgeCount"),
+    docsDrawer: document.getElementById("docsDrawer"),
+    closeDocsDrawerBtn: document.getElementById("closeDocsDrawerBtn"),
+    docsDropZone: document.getElementById("docsDropZone"),
+    docsFileInput: document.getElementById("docsFileInput"),
+    docsBrowseBtn: document.getElementById("docsBrowseBtn"),
+    docsStatusNote: document.getElementById("docsStatusNote"),
+    docsList: document.getElementById("docsList"),
+    clearDocsBtn: document.getElementById("clearDocsBtn"),
     mcpBadgeBtn: document.getElementById("mcpBadgeBtn"),
     mcpBadgeCount: document.getElementById("mcpBadgeCount"),
     mcpPopover: document.getElementById("mcpPopover"),
@@ -216,7 +229,6 @@
     vramGaugeBar: document.getElementById("vramGaugeBar"),
     ramGaugeText: document.getElementById("ramGaugeText"),
     ramGaugeBar: document.getElementById("ramGaugeBar"),
-    modelsBackBtn: document.getElementById("modelsBackBtn"),
     tabGetNewBtn: document.getElementById("tabGetNewBtn"),
     tabInstalledBtn: document.getElementById("tabInstalledBtn"),
     modelSearchSource: document.getElementById("modelSearchSource"),
@@ -322,7 +334,15 @@
     const next = theme === "light" ? "light" : "dark";
     state.theme = next;
     document.documentElement.setAttribute("data-theme", next);
-    dom.themeIconText.textContent = next === "dark" ? "D" : "L";
+    if (dom.themeIconSun) {
+      dom.themeIconSun.hidden = next !== "dark";
+    }
+    if (dom.themeIconMoon) {
+      dom.themeIconMoon.hidden = next === "dark";
+    }
+    if (dom.themeToggleBtn) {
+      dom.themeToggleBtn.title = next === "dark" ? "Switch to light theme" : "Switch to dark theme";
+    }
     dom.setThemeSelect.value = next;
     try {
       window.localStorage.setItem("helxai_theme", next);
@@ -332,12 +352,42 @@
   }
 
   function formatRelativeTime(timestamp) {
-    if (!timestamp) {
+    if (
+      timestamp === null ||
+      timestamp === undefined ||
+      timestamp === "" ||
+      typeof timestamp === "boolean" ||
+      typeof timestamp === "object"
+    ) {
       return "";
     }
-    const seconds = Math.max(0, Math.floor(Date.now() / 1000 - Number(timestamp)));
+    let epochSec = NaN;
+    if (typeof timestamp === "number") {
+      epochSec = timestamp;
+    } else if (typeof timestamp === "string") {
+      const trimmed = timestamp.trim();
+      if (!trimmed) {
+        return "";
+      }
+      if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
+        epochSec = Number(trimmed);
+      } else {
+        const parsedMs = Date.parse(trimmed);
+        epochSec = Number.isFinite(parsedMs) ? parsedMs / 1000 : NaN;
+      }
+    }
+    if (!Number.isFinite(epochSec) || epochSec <= 0) {
+      return "";
+    }
+    if (epochSec >= 1e11) {
+      epochSec /= 1000;
+    }
+    const seconds = Math.max(0, Math.floor(Date.now() / 1000 - epochSec));
+    if (!Number.isFinite(seconds)) {
+      return "";
+    }
     if (seconds < 60) {
-      return "just now";
+      return "Just now";
     }
     if (seconds < 3600) {
       return Math.floor(seconds / 60) + "m ago";
@@ -654,33 +704,40 @@
   }
 
   function switchTab(targetTab) {
-    state.tab = targetTab;
+    const validTabs = ["chat", "voice", "compare", "benchmark", "remote", "models", "settings"];
+    const nextTab = validTabs.includes(targetTab) ? targetTab : "chat";
+    state.tab = nextTab;
     closeAllPopovers();
-    dom.chatTabView.hidden = targetTab !== "chat";
-    dom.voiceTabView.hidden = targetTab !== "voice";
-    dom.compareTabView.hidden = targetTab !== "compare";
-    dom.benchmarkTabView.hidden = targetTab !== "benchmark";
-    dom.remoteTabView.hidden = targetTab !== "remote";
-    dom.modelsTabView.hidden = targetTab !== "models";
-    dom.settingsTabView.hidden = targetTab !== "settings";
+    dom.chatTabView.hidden = nextTab !== "chat";
+    dom.voiceTabView.hidden = nextTab !== "voice";
+    dom.compareTabView.hidden = nextTab !== "compare";
+    dom.benchmarkTabView.hidden = nextTab !== "benchmark";
+    dom.remoteTabView.hidden = nextTab !== "remote";
+    dom.modelsTabView.hidden = nextTab !== "models";
+    dom.settingsTabView.hidden = nextTab !== "settings";
     dom.topTabs.forEach((btn) => {
-      const active = btn.dataset.tab === targetTab;
+      const active = btn.dataset.tab === nextTab;
       btn.classList.toggle("is-active", active);
       btn.setAttribute("aria-selected", String(active));
+      if (active) {
+        btn.setAttribute("aria-current", "page");
+      } else {
+        btn.removeAttribute("aria-current");
+      }
     });
-    if (targetTab === "models") {
+    if (nextTab === "models") {
       refreshHardware();
       refreshModels();
-    } else if (targetTab === "settings") {
+    } else if (nextTab === "settings") {
       refreshHardware();
       refreshSettings();
-    } else if (targetTab === "voice") {
+    } else if (nextTab === "voice") {
       refreshVoiceStatus();
-    } else if (targetTab === "compare") {
+    } else if (nextTab === "compare") {
       populateCompareTargets();
-    } else if (targetTab === "benchmark") {
+    } else if (nextTab === "benchmark") {
       refreshBenchmarkHistory();
-    } else if (targetTab === "remote") {
+    } else if (nextTab === "remote") {
       refreshRemoteStatus();
     }
   }
@@ -1134,7 +1191,7 @@
       titleText.textContent = conv.title || "Untitled";
       titleBtn.appendChild(titleText);
 
-      const rel = formatRelativeTime(conv.updated_at || conv.created_at);
+      const rel = formatRelativeTime(conv.updated_at) || formatRelativeTime(conv.created_at);
       if (rel) {
         const timeEl = document.createElement("span");
         timeEl.className = "conv-time mono";
@@ -1186,8 +1243,228 @@
     });
   }
 
+  function setDocsDrawerOpen(open) {
+    state.docsOpen = Boolean(open);
+    if (state.docsOpen && state.inspectorOpen) {
+      setInspectorOpen(false, false);
+    }
+    if (dom.docsDrawer) {
+      dom.docsDrawer.classList.toggle("is-collapsed", !state.docsOpen);
+      dom.docsDrawer.setAttribute("aria-hidden", String(!state.docsOpen));
+    }
+    if (dom.docsToggleBtn) {
+      dom.docsToggleBtn.classList.toggle("is-active", state.docsOpen);
+      dom.docsToggleBtn.setAttribute("aria-expanded", String(state.docsOpen));
+    }
+  }
+
+  function formatFileSize(bytes) {
+    const size = Number(bytes || 0);
+    if (size >= 1024 * 1024) {
+      return (size / (1024 * 1024)).toFixed(1) + " MB";
+    }
+    if (size >= 1024) {
+      return (size / 1024).toFixed(1) + " KB";
+    }
+    return size + " B";
+  }
+
+  function renderDocsDrawer() {
+    const enabledCount = state.attachedDocs.filter((doc) => doc.enabled).length;
+    if (dom.docsBadgeCount) {
+      dom.docsBadgeCount.textContent = String(enabledCount);
+    }
+    if (dom.docsToggleBtn && !state.docsOpen) {
+      dom.docsToggleBtn.classList.toggle("is-active", enabledCount > 0);
+    }
+    if (dom.clearDocsBtn) {
+      dom.clearDocsBtn.hidden = state.attachedDocs.length === 0;
+    }
+    if (!dom.docsList) {
+      return;
+    }
+    clearChildren(dom.docsList);
+    if (!state.attachedDocs.length) {
+      const note = document.createElement("div");
+      note.className = "muted-note";
+      note.textContent = "Drop text, markdown, code, or JSON files above to ground replies.";
+      dom.docsList.appendChild(note);
+      return;
+    }
+    state.attachedDocs.forEach((doc) => {
+      const item = document.createElement("div");
+      item.className = "docs-item";
+      item.setAttribute("role", "listitem");
+
+      const head = document.createElement("div");
+      head.className = "docs-item-head";
+
+      const toggleLabel = document.createElement("label");
+      toggleLabel.className = "docs-item-toggle";
+
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = Boolean(doc.enabled);
+      checkbox.setAttribute("aria-label", "Use " + doc.name + " in chat");
+      checkbox.addEventListener("change", () => {
+        doc.enabled = checkbox.checked;
+        renderDocsDrawer();
+      });
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "docs-item-name mono";
+      nameEl.textContent = doc.name;
+      nameEl.title = doc.name;
+
+      toggleLabel.appendChild(checkbox);
+      toggleLabel.appendChild(nameEl);
+
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "conv-action-btn danger";
+      removeBtn.textContent = "Remove";
+      removeBtn.addEventListener("click", () => {
+        state.attachedDocs = state.attachedDocs.filter((entry) => entry.id !== doc.id);
+        if (dom.docsStatusNote && !state.attachedDocs.length) {
+          dom.docsStatusNote.textContent = "No documents attached.";
+        }
+        renderDocsDrawer();
+      });
+
+      head.appendChild(toggleLabel);
+      head.appendChild(removeBtn);
+      item.appendChild(head);
+
+      const meta = document.createElement("div");
+      meta.className = "docs-item-meta mono";
+      const truncatedNote = doc.truncated ? " (truncated)" : "";
+      meta.textContent =
+        formatFileSize(doc.size) + " · " + doc.text.length + " chars" + truncatedNote;
+      item.appendChild(meta);
+
+      dom.docsList.appendChild(item);
+    });
+  }
+
+  async function ingestDocFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) {
+      return;
+    }
+    const maxCharsPerFile = 200000;
+    const unsupportedExt = new Set([".pdf"]);
+    const messages = [];
+    let addedCount = 0;
+
+    for (const file of files) {
+      const lowerName = String(file.name || "").toLowerCase();
+      const dotIdx = lowerName.lastIndexOf(".");
+      const ext = dotIdx >= 0 ? lowerName.slice(dotIdx) : "";
+      if (unsupportedExt.has(ext)) {
+        messages.push(
+          file.name + ": binary PDF parsing requires a backend parser; use .txt, .md, .py, or .json."
+        );
+        continue;
+      }
+      try {
+        const raw = await file.text();
+        if (!raw.trim()) {
+          messages.push(file.name + ": file is empty.");
+          continue;
+        }
+        if (raw.includes("\u0000")) {
+          messages.push(file.name + ": binary file skipped.");
+          continue;
+        }
+        const truncated = raw.length > maxCharsPerFile;
+        const text = truncated ? raw.slice(0, maxCharsPerFile) : raw;
+        const existingIdx = state.attachedDocs.findIndex(
+          (entry) => entry.name === file.name && entry.size === file.size
+        );
+        const record = {
+          id: String(Date.now()) + "-" + Math.random().toString(36).slice(2, 8),
+          name: file.name,
+          size: Number(file.size || text.length),
+          text,
+          truncated,
+          enabled: true,
+        };
+        if (existingIdx >= 0) {
+          state.attachedDocs[existingIdx] = record;
+        } else {
+          state.attachedDocs.push(record);
+        }
+        addedCount += 1;
+      } catch (err) {
+        messages.push(file.name + ": could not read file (" + err.message + ").");
+      }
+    }
+
+    if (dom.docsStatusNote) {
+      if (messages.length) {
+        dom.docsStatusNote.textContent = messages.join(" ");
+      } else if (addedCount > 0) {
+        dom.docsStatusNote.textContent =
+          "Attached " + addedCount + (addedCount === 1 ? " file." : " files.");
+      }
+    }
+    renderDocsDrawer();
+  }
+
+  function buildDocsContextBlock(query) {
+    const active = state.attachedDocs.filter((doc) => doc.enabled && doc.text);
+    if (!active.length) {
+      return "";
+    }
+    const maxTotalChars = 6000;
+    const perDocBudget = Math.max(800, Math.floor(maxTotalChars / active.length));
+    const terms = String(query || "")
+      .toLowerCase()
+      .split(/[^a-z0-9_]+/)
+      .filter((token) => token.length >= 3);
+
+    const sections = [];
+    for (const doc of active) {
+      let excerpt = doc.text;
+      if (excerpt.length > perDocBudget && terms.length) {
+        const chunks = excerpt.split(/\n{2,}/);
+        const scored = chunks.map((chunk, idx) => {
+          const lower = chunk.toLowerCase();
+          let score = 0;
+          for (const term of terms) {
+            if (lower.includes(term)) {
+              score += 1;
+            }
+          }
+          return { chunk, idx, score };
+        });
+        scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+        const picked = [];
+        let used = 0;
+        for (const item of scored) {
+          if (used + item.chunk.length > perDocBudget && picked.length > 0) {
+            break;
+          }
+          picked.push(item);
+          used += item.chunk.length + 2;
+        }
+        picked.sort((a, b) => a.idx - b.idx);
+        excerpt = picked.map((item) => item.chunk).join("\n\n");
+      }
+      if (excerpt.length > perDocBudget) {
+        excerpt = excerpt.slice(0, perDocBudget);
+      }
+      sections.push("--- Document: " + doc.name + " ---\n" + excerpt);
+    }
+
+    return "[Attached Documents]\n" + sections.join("\n\n") + "\n[End Attached Documents]\n\n";
+  }
+
   function setInspectorOpen(open, persist) {
     state.inspectorOpen = Boolean(open);
+    if (state.inspectorOpen && state.docsOpen) {
+      setDocsDrawerOpen(false);
+    }
     if (dom.inspectorDrawer) {
       dom.inspectorDrawer.classList.toggle("is-collapsed", !state.inspectorOpen);
       dom.inspectorDrawer.setAttribute("aria-hidden", String(!state.inspectorOpen));
@@ -1304,49 +1581,113 @@
     }
   }
 
+  function toFiniteNumber(value, fallback) {
+    const num = Number(value);
+    return value !== null && value !== undefined && value !== "" && Number.isFinite(num)
+      ? num
+      : fallback;
+  }
+
+  function renderHardwareUi(hw) {
+    if (!hw || typeof hw !== "object") {
+      return;
+    }
+    state.hardwareData = hw;
+    const cpu = hw.cpu && typeof hw.cpu === "object" ? hw.cpu : {};
+    const ram = hw.ram && typeof hw.ram === "object" ? hw.ram : {};
+    const gpu = hw.gpu && typeof hw.gpu === "object" ? hw.gpu : {};
+    const storage = hw.storage && typeof hw.storage === "object" ? hw.storage : {};
+
+    const gpuVram = toFiniteNumber(gpu.vram_gb, 0);
+    const gpuAvailable = Boolean(gpu.available) || gpuVram > 0;
+    const ramTotal = toFiniteNumber(ram.total_gb, 0);
+    const ramAvail = toFiniteNumber(ram.available_gb, 0);
+
+    let storageFree = toFiniteNumber(storage.free_gb, null);
+    if (storageFree === null) {
+      const freeBytes = toFiniteNumber(storage.free_bytes, 0);
+      storageFree = freeBytes > 0 ? Math.round((freeBytes / 1024 ** 3) * 10) / 10 : 0;
+    }
+
+    let storageTotal = toFiniteNumber(storage.total_gb, null);
+    if (storageTotal === null) {
+      const totalBytes = toFiniteNumber(storage.total_bytes, 0);
+      storageTotal = totalBytes > 0 ? Math.round((totalBytes / 1024 ** 3) * 10) / 10 : 0;
+    }
+
+    let fitBudget = toFiniteNumber(hw.fit_budget_gb, null);
+    if (fitBudget === null || (fitBudget <= 0 && (gpuVram >= 4 || ramTotal > 0))) {
+      if (gpuVram >= 4) {
+        fitBudget = Math.round(gpuVram * 0.85 * 10) / 10;
+      } else if (ramTotal > 0) {
+        fitBudget = Math.round(ramTotal * 0.65 * 10) / 10;
+      } else {
+        fitBudget = 0;
+      }
+    }
+
+    const gpuLabel = gpuAvailable
+      ? gpuVram + " GB GPU (" + (gpu.name || "GPU") + ")"
+      : "CPU only";
+    const badgeText =
+      gpuLabel + " · " + ramTotal + " GB RAM · " + storageFree + " GB Free";
+    dom.modelsHardwareBadge.textContent = badgeText;
+    dom.fitsPcFilterBtn.textContent =
+      fitBudget > 0 ? "Fits my PC (<=" + fitBudget + " GB)" : "Fits my PC";
+    dom.settingsHardwareReadout.textContent =
+      "CPU: " +
+      (cpu.name || "Unknown") +
+      " (" +
+      (cpu.logical_cores || 1) +
+      " threads)\nGPU: " +
+      gpuLabel +
+      "\nRAM: " +
+      ramAvail +
+      " / " +
+      ramTotal +
+      " GB available\nStorage: " +
+      storageFree +
+      " / " +
+      storageTotal +
+      " GB free\nModel fit budget: " +
+      fitBudget +
+      " GB";
+
+    if (gpuAvailable && gpuVram > 0) {
+      const rt = state.modelsData && state.modelsData.runtime;
+      const activeId = state.modelsData && state.modelsData.active_model;
+      const models = (state.modelsData && Array.isArray(state.modelsData.models))
+        ? state.modelsData.models
+        : [];
+      const activeModel = models.find((m) => m.id === activeId);
+      const activeSize = activeModel ? toFiniteNumber(activeModel.size_gb, 0) : 0;
+      const vramUsed =
+        rt && rt.running && activeSize > 0
+          ? Math.min(gpuVram, Math.round(activeSize * 10) / 10)
+          : 0;
+      const vramPct = Math.min(100, Math.round((vramUsed / gpuVram) * 100));
+      dom.vramGaugeText.textContent = vramUsed + " / " + gpuVram + " GB";
+      dom.vramGaugeBar.style.width = vramPct + "%";
+    } else {
+      dom.vramGaugeText.textContent = "CPU only";
+      dom.vramGaugeBar.style.width = "0%";
+    }
+
+    const ramUsed = Math.max(0, Number((ramTotal - ramAvail).toFixed(1)));
+    const ramPct = ramTotal > 0 ? Math.min(100, Math.round((ramUsed / ramTotal) * 100)) : 0;
+    dom.ramGaugeText.textContent = ramUsed + " / " + ramTotal + " GB";
+    dom.ramGaugeBar.style.width = ramPct + "%";
+  }
+
   async function refreshHardware() {
     try {
       const hw = await apiJson("/api/hardware");
-      state.hardwareData = hw;
-      const cpu = hw.cpu || {};
-      const ram = hw.ram || {};
-      const gpu = hw.gpu || {};
-      const storage = hw.storage || {};
-      const gpuLabel = gpu.available ? gpu.vram_gb + " GB GPU (" + gpu.name + ")" : "CPU only";
-      const badgeText =
-        gpuLabel + " · " + (ram.total_gb || 0) + " GB RAM · " + (storage.free_gb || 0) + " GB Free";
-      dom.modelsHardwareBadge.textContent = badgeText;
-      dom.fitsPcFilterBtn.textContent = "Fits my PC (<=" + (hw.fit_budget_gb || 0) + " GB)";
-      dom.settingsHardwareReadout.textContent =
-        "CPU: " +
-        (cpu.name || "Unknown") +
-        " (" +
-        (cpu.logical_cores || 1) +
-        " threads)\nGPU: " +
-        gpuLabel +
-        "\nRAM: " +
-        (ram.available_gb || 0) +
-        " / " +
-        (ram.total_gb || 0) +
-        " GB available\nStorage: " +
-        (storage.free_gb || 0) +
-        " / " +
-        (storage.total_gb || 0) +
-        " GB free\nModel fit budget: " +
-        (hw.fit_budget_gb || 0) +
-        " GB";
-
-      const vramTotal = Number(gpu.vram_gb || 0);
-      dom.vramGaugeText.textContent = vramTotal > 0 ? "0 / " + vramTotal + " GB" : "CPU only";
-      dom.vramGaugeBar.style.width = vramTotal > 0 ? "18%" : "0%";
-
-      const ramTotal = Number(ram.total_gb || 0);
-      const ramUsed = Math.max(0, Number((ramTotal - Number(ram.available_gb || 0)).toFixed(1)));
-      const ramPct = ramTotal > 0 ? Math.min(100, Math.round((ramUsed / ramTotal) * 100)) : 0;
-      dom.ramGaugeText.textContent = ramUsed + " / " + ramTotal + " GB";
-      dom.ramGaugeBar.style.width = ramPct + "%";
+      renderHardwareUi(hw);
     } catch (_err) {
-      dom.modelsHardwareBadge.textContent = "Hardware detection unavailable.";
+      if (!state.hardwareData) {
+        dom.modelsHardwareBadge.textContent = "Hardware detection unavailable.";
+        dom.fitsPcFilterBtn.textContent = "Fits my PC";
+      }
     }
   }
 
@@ -1875,6 +2216,8 @@
 
     appendMessage("user", text);
     const assistantNode = appendMessage("assistant", "Thinking...");
+    const docsContext = buildDocsContextBlock(text);
+    const outgoingMessage = docsContext ? docsContext + "User message:\n" + text : text;
     let accumulated = "";
     let thinkingNode = null;
     let donePayload = null;
@@ -1893,7 +2236,7 @@
         headers: { "Content-Type": "application/json" },
         signal: state.abortController.signal,
         body: JSON.stringify({
-          message: text,
+          message: outgoingMessage,
           conversation_id: state.privateMode ? null : state.activeConversationId,
           private_chat: state.privateMode,
           web_search: effectiveMode === "online",
@@ -2279,14 +2622,14 @@
     if (caps.tools) {
       const tag = document.createElement("span");
       tag.className = "cap-tag";
-      tag.textContent = "T";
+      tag.textContent = "Tools";
       tag.title = "Agent & tools";
       titleRow.appendChild(tag);
     }
     if (caps.vision) {
       const tag = document.createElement("span");
       tag.className = "cap-tag";
-      tag.textContent = "V";
+      tag.textContent = "Vision";
       tag.title = "Vision";
       titleRow.appendChild(tag);
     }
@@ -2520,6 +2863,11 @@
       return;
     }
     state.modelsData = data;
+    if (data.hardware) {
+      renderHardwareUi(data.hardware);
+    } else if (state.hardwareData) {
+      renderHardwareUi(state.hardwareData);
+    }
     const models = Array.isArray(data.models) ? data.models : [];
     const dl = data.download || {};
     const isDownloading = dl.status === "downloading" || dl.status === "cancelling";
@@ -2882,7 +3230,6 @@
     dom.setupBanner.hidden = true;
   });
 
-  dom.modelsBackBtn.addEventListener("click", () => switchTab("chat"));
   dom.tabGetNewBtn.addEventListener("click", () => setModelsTab("catalog"));
   dom.tabInstalledBtn.addEventListener("click", () => setModelsTab("installed"));
   dom.railChatModelsBtn.addEventListener("click", () => setModelsTab("catalog"));
@@ -3416,6 +3763,51 @@
       setInspectorOpen(false, true);
     });
   }
+  if (dom.docsToggleBtn) {
+    dom.docsToggleBtn.addEventListener("click", () => {
+      setDocsDrawerOpen(!state.docsOpen);
+    });
+  }
+  if (dom.closeDocsDrawerBtn) {
+    dom.closeDocsDrawerBtn.addEventListener("click", () => {
+      setDocsDrawerOpen(false);
+    });
+  }
+  if (dom.docsBrowseBtn && dom.docsFileInput) {
+    dom.docsBrowseBtn.addEventListener("click", () => {
+      dom.docsFileInput.click();
+    });
+    dom.docsFileInput.addEventListener("change", () => {
+      ingestDocFiles(dom.docsFileInput.files);
+      dom.docsFileInput.value = "";
+    });
+  }
+  if (dom.docsDropZone) {
+    dom.docsDropZone.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      dom.docsDropZone.classList.add("is-dragover");
+    });
+    dom.docsDropZone.addEventListener("dragleave", () => {
+      dom.docsDropZone.classList.remove("is-dragover");
+    });
+    dom.docsDropZone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      dom.docsDropZone.classList.remove("is-dragover");
+      if (event.dataTransfer && event.dataTransfer.files) {
+        ingestDocFiles(event.dataTransfer.files);
+      }
+    });
+  }
+  if (dom.clearDocsBtn) {
+    dom.clearDocsBtn.addEventListener("click", () => {
+      state.attachedDocs = [];
+      if (dom.docsStatusNote) {
+        dom.docsStatusNote.textContent = "No documents attached.";
+      }
+      renderDocsDrawer();
+    });
+  }
+  renderDocsDrawer();
 
   document.addEventListener("keydown", (event) => {
     const key = (event.key || "").toLowerCase();

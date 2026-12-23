@@ -392,7 +392,7 @@ def test_ui_assets_have_zero_innerhtml_sinks_and_valid_api_routes(route_server):
     ).read_text(encoding="utf-8")
 
     forbidden = ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write")
-    for filename in ("index.html", "app.js"):
+    for filename in ("index.html", "styles.css", "app.js"):
         content = (ui_root / filename).read_text(encoding="utf-8")
         for sink in forbidden:
             assert sink not in content, f"Forbidden DOM sink {sink} found in ui/{filename}"
@@ -402,14 +402,56 @@ def test_ui_assets_have_zero_innerhtml_sinks_and_valid_api_routes(route_server):
     assert 'class="inspector-drawer is-collapsed"' in index_html
     assert 'id="toggleInspectorBtn"' in index_html
     assert 'id="refreshAppBtn"' in index_html
+    assert 'id="modelsBackBtn"' not in index_html
+    assert 'id="themeIconText"' not in index_html
+    assert 'id="themeIconSun"' in index_html
+    assert 'id="themeIconMoon"' in index_html
+    assert 'aria-label="Toggle theme"' in index_html
+    assert 'aria-current="page"' in index_html
+    assert 'id="importGgufBar" hidden' in index_html
+    assert 'id="docsDrawer"' in index_html
+    assert 'class="docs-drawer is-collapsed"' in index_html
+    toolbar_ids = [
+        'id="voiceToggleBtn"',
+        'id="thinkToggleBtn"',
+        'id="docsToggleBtn"',
+        'id="mcpBadgeBtn"',
+        'id="personaBtn"',
+    ]
+    positions = [index_html.index(marker) for marker in toolbar_ids]
+    assert positions == sorted(positions), "Composer toolbar order drifted"
 
     styles_css = (ui_root / "styles.css").read_text(encoding="utf-8")
     assert "@media (prefers-reduced-motion: reduce)" in styles_css
     assert "220ms cubic-bezier(0.2, 0.8, 0.2, 1)" in styles_css
+    assert "color-scheme: dark;" in styles_css
+    assert "color-scheme: light;" in styles_css
+    assert "scrollbar-color:" in styles_css
+    assert "::-webkit-scrollbar" in styles_css
+    for token in ("#12151b", "#2a313c", "#e6edf3", "#6e7781", ".provider-key-row input", ".import-gguf-row"):
+        assert token in styles_css, f"Expected CSS rule/token {token} in ui/styles.css"
 
     app_js = (ui_root / "app.js").read_text(encoding="utf-8")
     assert 'event.key === "F5"' in app_js
     assert 'helxai_inspector_open' in app_js
+    assert 'modelsBackBtn' not in app_js
+    assert 'themeIconText' not in app_js
+    assert 'aria-current' in app_js
+    assert 'tag.textContent = "Tools";' in app_js
+    assert 'tag.textContent = "Vision";' in app_js
+    for key_expr in ("storage.free_gb", "hw.fit_budget_gb", "gpu.vram_gb", "ram.total_gb"):
+        assert key_expr in app_js, f"Expected hardware binding {key_expr} in ui/app.js"
+
+    hw_res = requests.get(f"{route_server}/api/hardware", timeout=5)
+    assert hw_res.status_code == 200
+    hw_body = hw_res.json()
+    for section in ("cpu", "ram", "gpu", "storage", "fit_budget_gb"):
+        assert section in hw_body
+    assert "total_gb" in hw_body["ram"]
+    assert "available_gb" in hw_body["ram"]
+    assert "vram_gb" in hw_body["gpu"]
+    assert "free_gb" in hw_body["storage"]
+    assert "total_gb" in hw_body["storage"]
     expected_routes = [
         "/api/health",
         "/api/status",

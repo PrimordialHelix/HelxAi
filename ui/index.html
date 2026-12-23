@@ -23,7 +23,7 @@
       </div>
 
       <nav class="topbar-tabs" role="tablist" aria-label="Primary sections">
-        <button class="top-tab is-active" type="button" data-tab="chat" role="tab" aria-selected="true">Chat</button>
+        <button class="top-tab is-active" type="button" data-tab="chat" role="tab" aria-selected="true" aria-current="page">Chat</button>
         <button class="top-tab" type="button" data-tab="voice" role="tab" aria-selected="false">Voice</button>
         <button class="top-tab" type="button" data-tab="compare" role="tab" aria-selected="false">Compare</button>
         <button class="top-tab" type="button" data-tab="benchmark" role="tab" aria-selected="false">Benchmark</button>
@@ -40,8 +40,14 @@
           </svg>
         </button>
 
-        <button class="icon-btn" id="themeToggleBtn" type="button" title="Switch light or dark theme" aria-label="Switch theme">
-          <span id="themeIconText" class="mono">D</span>
+        <button class="icon-btn" id="themeToggleBtn" type="button" title="Toggle theme" aria-label="Toggle theme">
+          <svg id="themeIconSun" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="8" cy="8" r="3"/>
+            <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/>
+          </svg>
+          <svg id="themeIconMoon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <path d="M13.3 9.7A5.5 5.5 0 0 1 6.3 2.7a5.5 5.5 0 1 0 7 7z"/>
+          </svg>
         </button>
 
         <div class="popover-anchor">
@@ -198,6 +204,11 @@
                     </select>
                   </div>
 
+                  <button class="tool-btn" id="docsToggleBtn" type="button" aria-expanded="false" aria-controls="docsDrawer" title="Toggle Document Chat drawer">
+                    <span>Docs</span>
+                    <span class="mono" id="docsBadgeCount">0</span>
+                  </button>
+
                   <div class="popover-anchor">
                     <button class="tool-btn" id="mcpBadgeBtn" type="button" aria-expanded="false" title="Connected MCP tools">
                       <span>MCP</span>
@@ -302,6 +313,29 @@
             </div>
           </div>
           <pre class="code-preview-body"><code id="codePreviewBody"></code></pre>
+        </div>
+      </aside>
+
+      <aside class="docs-drawer is-collapsed" id="docsDrawer" aria-label="Document Chat" aria-hidden="true">
+        <div class="docs-inner">
+          <div class="inspector-header">
+            <span class="inspector-title">Documents</span>
+            <button class="micro-btn" id="closeDocsDrawerBtn" type="button" title="Close Documents drawer">Close</button>
+          </div>
+
+          <div class="docs-dropzone" id="docsDropZone">
+            <p class="docs-drop-title">Drop files here for chat context</p>
+            <p class="muted-note">Supports .txt, .md, .py, .json, .csv, .log (client-side).</p>
+            <input type="file" id="docsFileInput" accept=".txt,.md,.py,.json,.csv,.log,.js,.ts,.html,.css,.yml,.yaml,.toml,.xml,.pdf" multiple hidden>
+            <button class="ghost-btn" id="docsBrowseBtn" type="button">Browse files</button>
+          </div>
+
+          <div class="mono muted-note docs-status" id="docsStatusNote">No documents attached.</div>
+          <div class="docs-list" id="docsList" role="list"></div>
+
+          <div class="docs-footer">
+            <button class="ghost-btn full-width" id="clearDocsBtn" type="button" hidden>Clear all documents</button>
+          </div>
         </div>
       </aside>
 
@@ -542,7 +576,6 @@
       <div class="models-main">
         <div class="models-header">
           <div class="models-header-left">
-            <button class="back-btn" id="modelsBackBtn" type="button">&#8592; Models</button>
             <div class="segmented-switch" role="tablist">
               <button class="seg-btn is-active" id="tabGetNewBtn" type="button" data-model-tab="catalog">Get new</button>
               <button class="seg-btn" id="tabInstalledBtn" type="button" data-model-tab="installed">Installed (0)</button>
@@ -568,13 +601,13 @@
         </div>
 
         <div class="import-gguf-bar" id="importGgufBar" hidden>
-          <div class="inline-actions">
+          <div class="import-gguf-row">
             <button class="primary-btn" id="pickLocalGgufBtn" type="button">Browse PC (.gguf)</button>
             <input class="flex-input" id="importLocalPathInput" type="text" placeholder="Or paste local .gguf path (e.g. D:\models\qwen.gguf)">
             <button class="ghost-btn" id="importLocalGgufBtn" type="button">Import Local</button>
             <button class="ghost-btn" id="importGgufCloseBtn" type="button">Close</button>
           </div>
-          <div class="inline-actions">
+          <div class="import-gguf-row">
             <input class="flex-input" id="importRepoInput" type="text" placeholder="Hugging Face repo (e.g. Qwen/Qwen2.5-7B-Instruct-GGUF)">
             <input class="flex-input" id="importFileInput" type="text" placeholder="Filename (e.g. qwen2.5-7b-instruct-q4_k_m.gguf)">
             <button class="ghost-btn" id="importGgufSubmitBtn" type="button">Download from Hugging Face</button>
