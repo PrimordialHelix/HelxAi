@@ -37,8 +37,13 @@
     modelPollTimer: null,
     modelsTab: "catalog",
     modelSort: "recommended",
+    categoryFilter: "all",
     sizeFilter: "all",
     capFilter: "all",
+    slashMenuOpen: false,
+    slashIndex: 0,
+    slashFiltered: [],
+    toastTimer: null,
     searchSource: "catalog",
     searchQuery: "",
     remoteSearchResults: null,
@@ -158,7 +163,9 @@
     privateToggleBtn: document.getElementById("privateToggleBtn"),
     exportChatBtn: document.getElementById("exportChatBtn"),
     composerForm: document.getElementById("composerForm"),
+    slashMenu: document.getElementById("slashMenu"),
     promptInput: document.getElementById("promptInput"),
+    toastBanner: document.getElementById("toastBanner"),
     voiceToggleBtn: document.getElementById("voiceToggleBtn"),
     voiceLabel: document.getElementById("voiceLabel"),
     thinkToggleBtn: document.getElementById("thinkToggleBtn"),
@@ -251,6 +258,7 @@
     modelsProgressBar: document.getElementById("modelsProgressBar"),
     modelsCancelBtn: document.getElementById("modelsCancelBtn"),
     fitsPcFilterBtn: document.getElementById("fitsPcFilterBtn"),
+    categoryFilterButtons: Array.from(document.querySelectorAll("#categoryFilterGroup .seg-btn")),
     sizeFilterButtons: Array.from(document.querySelectorAll("#sizeFilterGroup .filter-chip")),
     capFilterButtons: Array.from(document.querySelectorAll("#capFilterGroup .filter-chip")),
     modelsGrid: document.getElementById("modelsGrid"),
@@ -287,6 +295,9 @@
     redetectHwBtn: document.getElementById("redetectHwBtn"),
     setDefaultPrivate: document.getElementById("setDefaultPrivate"),
     exportBackupBtn: document.getElementById("exportBackupBtn"),
+    importBackupBtn: document.getElementById("importBackupBtn"),
+    importBackupInput: document.getElementById("importBackupInput"),
+    backupStatusNote: document.getElementById("backupStatusNote"),
     settingsPathReadout: document.getElementById("settingsPathReadout"),
     runHealthCheckBtn: document.getElementById("runHealthCheckBtn"),
     healthCheckResult: document.getElementById("healthCheckResult"),
@@ -327,6 +338,157 @@
   function showError(message) {
     dom.errorText.textContent = message || "Request failed.";
     dom.errorBanner.hidden = false;
+  }
+
+  function showToast(message, isError) {
+    if (!dom.toastBanner) {
+      return;
+    }
+    if (state.toastTimer) {
+      window.clearTimeout(state.toastTimer);
+      state.toastTimer = null;
+    }
+    dom.toastBanner.textContent = String(message || "");
+    dom.toastBanner.classList.toggle("is-error", Boolean(isError));
+    dom.toastBanner.hidden = false;
+    state.toastTimer = window.setTimeout(() => {
+      dom.toastBanner.hidden = true;
+      state.toastTimer = null;
+    }, 3600);
+  }
+
+  const SLASH_COMMANDS = [
+    {
+      cmd: "/plan",
+      desc: "Structured step-by-step plan",
+      prefix: "Create a structured step-by-step plan for the following request:\n\n",
+    },
+    {
+      cmd: "/review",
+      desc: "Code review for bugs, edge cases, and security",
+      prefix:
+        "Review the following code for bugs, edge cases, and security issues. Be specific:\n\n",
+    },
+    {
+      cmd: "/debug",
+      desc: "Root-cause diagnosis and minimal fix",
+      prefix: "Diagnose the root cause and propose a minimal fix for the following:\n\n",
+    },
+    {
+      cmd: "/explain",
+      desc: "Clear plain-language explanation",
+      prefix: "Explain the following clearly in plain language:\n\n",
+    },
+    {
+      cmd: "/summarize",
+      desc: "Concise bullet summary",
+      prefix: "Summarize the following in concise bullet points:\n\n",
+    },
+    {
+      cmd: "/clear",
+      desc: "Start a fresh conversation",
+      action: "clear",
+    },
+  ];
+
+  function closeSlashMenu() {
+    state.slashMenuOpen = false;
+    state.slashIndex = 0;
+    state.slashFiltered = [];
+    if (dom.slashMenu) {
+      dom.slashMenu.hidden = true;
+      clearChildren(dom.slashMenu);
+    }
+  }
+
+  function applySlashCommand(entry) {
+    if (!entry) {
+      return;
+    }
+    closeSlashMenu();
+    if (entry.action === "clear") {
+      dom.promptInput.value = "";
+      resizeTextarea();
+      createNewChat();
+      return;
+    }
+    dom.promptInput.value = entry.cmd + " ";
+    resizeTextarea();
+    dom.promptInput.focus();
+    const len = dom.promptInput.value.length;
+    dom.promptInput.setSelectionRange(len, len);
+  }
+
+  function renderSlashMenu() {
+    if (!dom.slashMenu) {
+      return;
+    }
+    clearChildren(dom.slashMenu);
+    if (!state.slashFiltered.length) {
+      closeSlashMenu();
+      return;
+    }
+    state.slashFiltered.forEach((entry, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "slash-option" + (idx === state.slashIndex ? " is-active" : "");
+      btn.setAttribute("role", "option");
+      btn.setAttribute("aria-selected", String(idx === state.slashIndex));
+
+      const cmdEl = document.createElement("span");
+      cmdEl.className = "slash-cmd";
+      cmdEl.textContent = entry.cmd;
+
+      const descEl = document.createElement("span");
+      descEl.className = "slash-desc";
+      descEl.textContent = entry.desc;
+
+      btn.appendChild(cmdEl);
+      btn.appendChild(descEl);
+      btn.addEventListener("mousedown", (event) => {
+        event.preventDefault();
+        applySlashCommand(entry);
+      });
+      dom.slashMenu.appendChild(btn);
+    });
+    dom.slashMenu.hidden = false;
+    state.slashMenuOpen = true;
+  }
+
+  function updateSlashMenu() {
+    const raw = dom.promptInput ? dom.promptInput.value : "";
+    if (!raw.startsWith("/") || /\s/.test(raw)) {
+      closeSlashMenu();
+      return;
+    }
+    const query = raw.toLowerCase();
+    const matches = SLASH_COMMANDS.filter((entry) => entry.cmd.startsWith(query));
+    if (!matches.length) {
+      closeSlashMenu();
+      return;
+    }
+    state.slashFiltered = matches;
+    if (state.slashIndex >= matches.length) {
+      state.slashIndex = 0;
+    }
+    renderSlashMenu();
+  }
+
+  function expandSlashPrompt(text) {
+    const trimmed = String(text || "").trim();
+    for (const entry of SLASH_COMMANDS) {
+      if (!entry.prefix) {
+        continue;
+      }
+      if (trimmed === entry.cmd) {
+        return entry.prefix.trim();
+      }
+      if (trimmed.toLowerCase().startsWith(entry.cmd + " ")) {
+        const body = trimmed.slice(entry.cmd.length).trim();
+        return entry.prefix + body;
+      }
+    }
+    return text;
   }
 
   function hideError() {
@@ -2216,7 +2378,7 @@
 
   async function exportConversationsJson() {
     try {
-      const data = await apiJson("/api/conversations");
+      const data = await apiJson("/api/conversations?include_messages=1");
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const blobUrl = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
@@ -2226,8 +2388,65 @@
       anchor.click();
       document.body.removeChild(anchor);
       URL.revokeObjectURL(blobUrl);
+      if (dom.backupStatusNote) {
+        const count = Array.isArray(data.conversations) ? data.conversations.length : 0;
+        dom.backupStatusNote.textContent =
+          "Exported " + count + (count === 1 ? " conversation." : " conversations.");
+      }
     } catch (err) {
       showError("Export failed: " + err.message);
+    }
+  }
+
+  async function importBackupFile(file) {
+    if (!file) {
+      return;
+    }
+    let parsed = null;
+    try {
+      const text = await file.text();
+      parsed = JSON.parse(text);
+    } catch (err) {
+      const msg = "Invalid JSON backup file: " + err.message;
+      if (dom.backupStatusNote) {
+        dom.backupStatusNote.textContent = msg;
+      }
+      showToast(msg, true);
+      return;
+    }
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.conversations)) {
+      const msg = "Backup JSON must contain a 'conversations' array.";
+      if (dom.backupStatusNote) {
+        dom.backupStatusNote.textContent = msg;
+      }
+      showToast(msg, true);
+      return;
+    }
+    try {
+      const result = await apiJson("/api/conversations/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversations: parsed.conversations }),
+      });
+      await loadConversations();
+      const imported = Number(result.imported || 0);
+      const skipped = Number(result.skipped || 0);
+      const summary =
+        "Imported " +
+        imported +
+        (imported === 1 ? " conversation" : " conversations") +
+        (skipped > 0 ? ", skipped " + skipped + " existing" : "") +
+        ".";
+      if (dom.backupStatusNote) {
+        dom.backupStatusNote.textContent = summary;
+      }
+      showToast(summary, false);
+    } catch (err) {
+      const msg = "Import failed: " + err.message;
+      if (dom.backupStatusNote) {
+        dom.backupStatusNote.textContent = msg;
+      }
+      showToast(msg, true);
     }
   }
 
@@ -2388,18 +2607,25 @@
     }
 
     hideError();
+    closeSlashMenu();
     dom.promptInput.value = "";
     resizeTextarea();
 
+    if (text.trim().toLowerCase() === "/clear") {
+      await createNewChat();
+      return;
+    }
+
     if (state.sidebarMode === "code") {
-      await sendCodeMessage(text);
+      await sendCodeMessage(expandSlashPrompt(text));
       return;
     }
 
     appendMessage("user", text);
     const assistantNode = appendMessage("assistant", "Thinking...");
     const docsContext = buildDocsContextBlock(text);
-    const outgoingMessage = docsContext ? docsContext + "User message:\n" + text : text;
+    const expandedText = expandSlashPrompt(text);
+    const outgoingMessage = docsContext ? docsContext + "User message:\n" + expandedText : expandedText;
     let accumulated = "";
     let thinkingAccumulated = "";
     let thinkingNode = null;
@@ -2964,6 +3190,12 @@
     if (state.modelsTab === "installed" && !model.installed) {
       return false;
     }
+    if (state.categoryFilter !== "all") {
+      const modelCategory = String(model.category || "mainstream").toLowerCase();
+      if (modelCategory !== state.categoryFilter) {
+        return false;
+      }
+    }
     const q = state.searchQuery.trim().toLowerCase();
     if (q && state.searchSource === "catalog") {
       const hay = (model.name + " " + model.repo + " " + (model.description || "")).toLowerCase();
@@ -3059,6 +3291,13 @@
       tag.className = "cap-tag";
       tag.textContent = "CPU";
       tag.title = "No GPU required";
+      titleRow.appendChild(tag);
+    }
+    if (String(model.category || "").toLowerCase() === "unfiltered") {
+      const tag = document.createElement("span");
+      tag.className = "cap-tag unfiltered-tag";
+      tag.textContent = "Unfiltered";
+      tag.title = "Community abliterated or uncensored open-weight model";
       titleRow.appendChild(tag);
     }
 
@@ -3524,6 +3763,16 @@
   dom.privateToggleBtn.addEventListener("click", () => setPrivateMode(!state.privateMode));
   dom.exportChatBtn.addEventListener("click", exportConversationsJson);
   dom.exportBackupBtn.addEventListener("click", exportConversationsJson);
+  if (dom.importBackupBtn && dom.importBackupInput) {
+    dom.importBackupBtn.addEventListener("click", () => {
+      dom.importBackupInput.click();
+    });
+    dom.importBackupInput.addEventListener("change", () => {
+      const file = dom.importBackupInput.files && dom.importBackupInput.files[0];
+      importBackupFile(file);
+      dom.importBackupInput.value = "";
+    });
+  }
 
   dom.conversationSearch.addEventListener("input", () => {
     state.filterQuery = dom.conversationSearch.value;
@@ -3604,12 +3853,43 @@
     });
   }
 
-  dom.promptInput.addEventListener("input", resizeTextarea);
+  dom.promptInput.addEventListener("input", () => {
+    resizeTextarea();
+    updateSlashMenu();
+  });
   dom.promptInput.addEventListener("keydown", (event) => {
+    if (state.slashMenuOpen && state.slashFiltered.length) {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        state.slashIndex = (state.slashIndex + 1) % state.slashFiltered.length;
+        renderSlashMenu();
+        return;
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        state.slashIndex =
+          (state.slashIndex - 1 + state.slashFiltered.length) % state.slashFiltered.length;
+        renderSlashMenu();
+        return;
+      }
+      if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
+        event.preventDefault();
+        applySlashCommand(state.slashFiltered[state.slashIndex]);
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeSlashMenu();
+        return;
+      }
+    }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       sendMessage(dom.promptInput.value);
     }
+  });
+  dom.promptInput.addEventListener("blur", () => {
+    window.setTimeout(() => closeSlashMenu(), 120);
   });
 
   dom.composerForm.addEventListener("submit", (event) => {
@@ -3645,6 +3925,18 @@
   dom.modelSortSelect.addEventListener("change", () => {
     state.modelSort = dom.modelSortSelect.value;
     renderModelsUi(state.modelsData);
+  });
+
+  dom.categoryFilterButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.categoryFilter = btn.dataset.category || "all";
+      dom.categoryFilterButtons.forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("is-active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+      renderModelsUi(state.modelsData);
+    });
   });
 
   dom.sizeFilterButtons.forEach((btn) => {

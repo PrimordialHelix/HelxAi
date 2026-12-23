@@ -131,6 +131,27 @@ class ServerRoutesMixin:
             return {}
         return self._read_json_body()
 
+    def _read_json_body_limited(self, max_bytes=5 * 1024 * 1024):
+        import json as _json
+
+        try:
+            content_length = int(self.headers.get("Content-Length", 0))
+        except (TypeError, ValueError):
+            raise ValueError("Invalid Content-Length")
+        if content_length <= 0:
+            raise ValueError("JSON body is required")
+        if content_length > max_bytes:
+            self.close_connection = True
+            raise ValueError(f"JSON body exceeds {max_bytes // (1024 * 1024)} MB")
+        raw = self.rfile.read(content_length)
+        try:
+            payload = _json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, _json.JSONDecodeError) as error:
+            raise ValueError("Request body must contain valid UTF-8 JSON") from error
+        if not isinstance(payload, dict):
+            raise ValueError("JSON body must be an object")
+        return payload
+
     def _run_compare_target(self, target, prompt):
         start = time.perf_counter()
         reply = ""
@@ -364,11 +385,19 @@ class ServerRoutesMixin:
             return
 
         if parsed_path.path == "/api/conversations":
+            params = parse_qs(parsed_path.query)
+            include_messages = (params.get("include_messages") or [""])[0].strip().lower() in {
+                "1",
+                "true",
+                "yes",
+            }
             if self.conversation_store:
-                conversations = [
-                    self._conversation_summary(item)
-                    for item in self.conversation_store.list_conversations()
-                ]
+                items = self.conversation_store.list_conversations()
+                conversations = (
+                    items
+                    if include_messages
+                    else [self._conversation_summary(item) for item in items]
+                )
             else:
                 conversations = []
             self._send_json({"conversations": conversations})
@@ -667,6 +696,30 @@ class ServerRoutesMixin:
                     logging.debug("Failed to send SSE error event: %s", sse_error)
                 logging.exception("streaming_error error=%s", error)
                 traceback.print_exc()
+            return
+
+        if parsed_path.path == "/api/conversations/import":
+            if not self.conversation_store:
+                self._send_json({"error": "Conversation store unavailable"}, status=503)
+                return
+            try:
+                data = self._read_json_body_limited(max_bytes=5 * 1024 * 1024)
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            raw_conversations = data.get("conversations")
+            if not isinstance(raw_conversations, list):
+                self._send_json(
+                    {"error": "Backup payload must contain a 'conversations' list"},
+                    status=400,
+                )
+                return
+            try:
+                result = self.conversation_store.import_conversations(raw_conversations)
+            except ValueError as error:
+                self._send_json({"error": str(error)}, status=400)
+                return
+            self._send_json({"status": "ok", **result})
             return
 
         if parsed_path.path == "/api/conversations":

@@ -178,7 +178,9 @@
               </div>
             </div>
 
-            <form class="composer-box" id="composerForm">
+            <div class="composer-anchor">
+              <div class="slash-menu" id="slashMenu" role="listbox" aria-label="Slash commands" hidden></div>
+              <form class="composer-box" id="composerForm">
               <textarea
                 id="promptInput"
                 rows="1"
@@ -294,6 +296,7 @@
                 </div>
               </div>
             </form>
+            </div>
           </div>
         </footer>
       </div>
@@ -647,6 +650,14 @@
         </div>
 
         <div class="filter-bar">
+          <div class="filter-row-top">
+            <div class="segmented-switch" id="categoryFilterGroup" role="tablist" aria-label="Model library tier">
+              <button class="seg-btn is-active" type="button" data-category="all" role="tab" aria-selected="true">All</button>
+              <button class="seg-btn" type="button" data-category="mainstream" role="tab" aria-selected="false">Mainstream</button>
+              <button class="seg-btn" type="button" data-category="unfiltered" role="tab" aria-selected="false">Unfiltered</button>
+            </div>
+          </div>
+
           <div class="filter-group" id="sizeFilterGroup">
             <button class="filter-chip is-active" type="button" data-size="all">All</button>
             <button class="filter-chip" type="button" data-size="fits" id="fitsPcFilterBtn">Fits my PC</button>
@@ -791,7 +802,10 @@
                 <span>Start new sessions in Private Mode by default</span>
               </label>
               <div class="inline-actions">
-                <button class="ghost-btn" id="exportBackupBtn" type="button">Export JSON</button>
+                <button class="ghost-btn" id="exportBackupBtn" type="button">Export conversations</button>
+                <button class="ghost-btn" id="importBackupBtn" type="button">Import backup (.json)</button>
+                <input type="file" id="importBackupInput" accept=".json" hidden>
+                <span class="mono muted-note" id="backupStatusNote"></span>
               </div>
             </div>
 
@@ -933,6 +947,8 @@
         </div>
       </div>
     </section>
+
+    <div class="toast-banner" id="toastBanner" role="status" aria-live="polite" hidden></div>
   </div>
 
   <script src="app.js"></script>

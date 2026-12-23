@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Expanded the Model Hub catalog to 32 curated open-weight GGUF models with `Mainstream` and `Unfiltered` tiers, including LiquidAI `LFM2.5-VL 1.6B`, `Qwen3` (`4B`, `8B`, `14B`), `Devstral Small 24B`, and community abliterated/uncensored variants (`Dolphin 2.9.4`, `Dolphin 3.0`, `Hermes 3`, `Qwen2.5 7B/14B Abliterated`, `Llama 3.2 3B Abliterated`, and `Mistral 7B Abliterated`)
+- Added a `Mainstream` | `Unfiltered` segmented category filter in the `Models` tab that composes with `Fits my PC`, size tiers, capability badges, and search
+- Added conversation backup restore via `POST /api/conversations/import` with schema validation, 5 MB limit, and non-destructive ID merging, paired with full message export (`GET /api/conversations?include_messages=1`) and `Import backup (.json)` in `Settings -> General`
+- Added keyboard-navigable composer slash commands (`/plan`, `/review`, `/debug`, `/explain`, `/summarize`, `/clear`) with zero `innerHTML` sinks
+- Fixed dark-mode form controls and scrollbars, ISO/epoch relative conversation timestamps, hardware strip and gauge bindings, top-bar `aria-current="page"` sync, SVG Sun/Moon theme toggle, `Tools`/`Vision` badges, 2-row `#importGgufBar` layout, and the slide-over `Docs` drawer
+
 ## 0.2.0
 
 - Reorganized the Python package into domain modules (`helxai/core/`, `helxai/brain/`, `helxai/providers/`, `helxai/features/`, `helxai/server/`, `helxai/evaluator/`) with a single `helxai.cli` entrypoint and flattened frontend assets under `ui/`

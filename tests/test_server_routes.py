@@ -470,6 +470,7 @@ def test_ui_assets_have_zero_innerhtml_sinks_and_valid_api_routes(route_server):
         "/api/models/import-local",
         "/api/models/pick-file",
         "/api/conversations",
+        "/api/conversations/import",
         "/api/chat/stream",
         "/api/voice/status",
         "/api/tts",
@@ -479,6 +480,18 @@ def test_ui_assets_have_zero_innerhtml_sinks_and_valid_api_routes(route_server):
         assert route in app_js, f"Expected UI call to {route}"
         assert route in routes_src, f"Expected backend handler for {route}"
 
+    assert 'id="categoryFilterGroup"' in index_html
+    assert 'data-category="mainstream"' in index_html
+    assert 'data-category="unfiltered"' in index_html
+    assert 'id="importBackupBtn"' in index_html
+    assert 'id="importBackupInput" accept=".json" hidden' in index_html
+    assert 'id="slashMenu"' in index_html
+    assert 'id="toastBanner"' in index_html
+    for cmd in ("/plan", "/review", "/debug", "/explain", "/summarize", "/clear"):
+        assert f'cmd: "{cmd}"' in app_js
+    assert "/api/conversations?include_messages=1" in app_js
+    assert "state.categoryFilter" in app_js
+
     unloaded = requests.post(f"{route_server}/api/models/unload", timeout=5)
     assert unloaded.status_code == 200
     assert unloaded.json()["active_model"] is None
@@ -486,3 +499,116 @@ def test_ui_assets_have_zero_innerhtml_sinks_and_valid_api_routes(route_server):
     assert requests.get(f"{route_server}/", timeout=5).status_code == 200
     assert requests.get(f"{route_server}/styles.css", timeout=5).status_code == 200
     assert requests.get(f"{route_server}/app.js", timeout=5).status_code == 200
+
+
+def test_conversations_import_validation_and_non_destructive_merge(route_server):
+    created = requests.post(
+        f"{route_server}/api/conversations",
+        json={"title": "Existing Chat", "is_private": False},
+        timeout=5,
+    )
+    assert created.status_code == 201
+    existing_id = created.json()["conversation"]["id"]
+
+    full_export = requests.get(f"{route_server}/api/conversations?include_messages=1", timeout=5)
+    assert full_export.status_code == 200
+    assert isinstance(full_export.json()["conversations"][0]["messages"], list)
+
+    bad_json = requests.post(
+        f"{route_server}/api/conversations/import",
+        data="{broken",
+        headers={"Content-Type": "application/json"},
+        timeout=5,
+    )
+    assert bad_json.status_code == 400
+
+    missing_list = requests.post(
+        f"{route_server}/api/conversations/import",
+        json={"not_conversations": []},
+        timeout=5,
+    )
+    assert missing_list.status_code == 400
+
+    bad_sender = requests.post(
+        f"{route_server}/api/conversations/import",
+        json={
+            "conversations": [
+                {
+                    "title": "Bad Msg",
+                    "messages": [{"sender": "system", "content": "nope"}],
+                }
+            ]
+        },
+        timeout=5,
+    )
+    assert bad_sender.status_code == 400
+
+    bad_entry = requests.post(
+        f"{route_server}/api/conversations/import",
+        json={"conversations": ["not-an-object"]},
+        timeout=5,
+    )
+    assert bad_entry.status_code == 400
+
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    oversized_req = SimpleNamespace(
+        headers={"Content-Length": str(5 * 1024 * 1024 + 10)},
+        rfile=BytesIO(b"{}"),
+        close_connection=False,
+    )
+    with pytest.raises(ValueError, match="5 MB"):
+        HelxHTTPRequestHandler._read_json_body_limited(oversized_req)
+    assert oversized_req.close_connection is True
+
+    merged = requests.post(
+        f"{route_server}/api/conversations/import",
+        json={
+            "conversations": [
+                {
+                    "id": existing_id,
+                    "title": "Attempted Overwrite",
+                    "messages": [{"sender": "user", "content": "overwrite"}],
+                },
+                {
+                    "id": 999000111,
+                    "title": "Restored Thread",
+                    "created_at": "2026-12-20T10:00:00Z",
+                    "messages": [
+                        {"sender": "user", "content": "hello"},
+                        {"sender": "assistant", "content": "world", "provider": "local"},
+                    ],
+                },
+                {
+                    "title": "Auto-ID Thread",
+                    "messages": [{"sender": "user", "content": "fresh"}],
+                },
+            ]
+        },
+        timeout=5,
+    )
+    assert merged.status_code == 200
+    assert merged.json() == {"status": "ok", "imported": 2, "skipped": 1, "total": 3}
+
+    existing_after = requests.get(f"{route_server}/api/conversations/{existing_id}", timeout=5)
+    assert existing_after.status_code == 200
+    assert existing_after.json()["conversation"]["title"] == "Existing Chat"
+
+    restored = requests.get(f"{route_server}/api/conversations/999000111", timeout=5)
+    assert restored.status_code == 200
+    msgs = restored.json()["conversation"]["messages"]
+    assert len(msgs) == 2
+    assert msgs[1]["sender"] == "ai"
+    assert msgs[1]["content"] == "world"
+
+
+def test_version_bumped_to_0_3_0():
+    from pathlib import Path
+
+    import helxai
+
+    root = Path(__file__).resolve().parent.parent
+    assert helxai.__version__ == "0.3.0"
+    assert 'version = "0.3.0"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert "## 0.3.0" in (root / "CHANGELOG.md").read_text(encoding="utf-8")

@@ -21,16 +21,37 @@ def test_recommend_model_id_scales_with_ram():
 
 
 def test_curated_catalog_covers_tiers_and_capabilities():
-    assert len(MODEL_CATALOG) == 20
+    assert len(MODEL_CATALOG) == 32
     tiers = {entry["tier"] for entry in MODEL_CATALOG.values()}
     assert {"tiny", "small", "medium", "big"}.issubset(tiers)
+    categories = {entry["category"] for entry in MODEL_CATALOG.values()}
+    assert categories == {"mainstream", "unfiltered"}
+    mainstream = [e for e in MODEL_CATALOG.values() if e["category"] == "mainstream"]
+    unfiltered = [e for e in MODEL_CATALOG.values() if e["category"] == "unfiltered"]
+    assert len(mainstream) == 25
+    assert len(unfiltered) == 7
     for entry in MODEL_CATALOG.values():
         caps = entry["capabilities"]
+        assert entry["category"] in {"mainstream", "unfiltered"}
         assert {"tools", "vision", "fast", "coding", "reasoning", "cpu_friendly"}.issubset(
             caps.keys()
         )
         assert entry["context_window"] >= 8192
         assert entry["size_gb"] > 0
+        url = f"https://huggingface.co/{entry['repo']}/resolve/main/{entry['filename']}"
+        assert validate_huggingface_gguf_url(url) == url
+
+
+def test_model_manager_status_exposes_category_filtering(tmp_path):
+    manager = ModelManager(models_dir=tmp_path)
+    status = manager.get_status()
+    assert len(status["models"]) == 32
+    assert sum(1 for m in status["models"] if m["category"] == "mainstream") == 25
+    assert sum(1 for m in status["models"] if m["category"] == "unfiltered") == 7
+    unfiltered_names = {m["name"] for m in status["models"] if m["category"] == "unfiltered"}
+    assert "Dolphin 3.0 Llama 3.1 8B" in unfiltered_names
+    assert "Hermes 3 Llama 3.1 8B" in unfiltered_names
+    assert "Qwen2.5 7B Instruct Abliterated" in unfiltered_names
 
 
 def test_validate_huggingface_gguf_url_blocks_untrusted_hosts_and_traversal():

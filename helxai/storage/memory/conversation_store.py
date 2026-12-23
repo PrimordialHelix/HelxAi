@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -167,3 +168,136 @@ class ConversationStore:
         else:
             self._save()
         return user_entry, ai_entry
+
+    def import_conversations(self, items: List[Dict[str, object]]) -> Dict[str, int]:
+        """Merge validated conversation records without overwriting existing IDs."""
+        if not isinstance(items, list):
+            raise ValueError("conversations must be a list")
+        if len(items) > 500:
+            raise ValueError("Backup exceeds maximum of 500 conversations per import")
+
+        existing_ids = {int(c.get("id", 0)) for c in self.conversations}
+        existing_ids.update(int(c.get("id", 0)) for c in self._private_conversations)
+
+        imported = 0
+        skipped = 0
+        touched_public = False
+        touched_private = False
+
+        for idx, raw in enumerate(items):
+            if not isinstance(raw, dict):
+                raise ValueError(f"Conversation entry at index {idx} must be an object")
+
+            raw_id = raw.get("id")
+            if raw_id is not None:
+                if isinstance(raw_id, bool) or not isinstance(raw_id, int) or raw_id <= 0:
+                    raise ValueError(f"Conversation entry at index {idx} has invalid id")
+                if raw_id in existing_ids:
+                    skipped += 1
+                    continue
+                conv_id = raw_id
+            else:
+                conv_id = self._new_id()
+                while conv_id in existing_ids:
+                    conv_id += 1
+
+            raw_title = raw.get("title", "Imported Conversation")
+            if raw_title is None:
+                raw_title = "Imported Conversation"
+            if not isinstance(raw_title, str):
+                raise ValueError(f"Conversation entry at index {idx} has non-string title")
+            title = (raw_title.strip() or "Imported Conversation")[:200]
+
+            is_private = bool(raw.get("is_private", False))
+
+            raw_created = raw.get("created_at")
+            if raw_created is None:
+                created_at: object = time.time()
+            elif isinstance(raw_created, bool) or not isinstance(raw_created, (int, float, str)):
+                raise ValueError(f"Conversation entry at index {idx} has invalid created_at")
+            elif isinstance(raw_created, float) and not math.isfinite(raw_created):
+                raise ValueError(f"Conversation entry at index {idx} has invalid created_at")
+            else:
+                created_at = raw_created
+
+            raw_updated = raw.get("updated_at")
+            if raw_updated is not None and (
+                isinstance(raw_updated, bool)
+                or not isinstance(raw_updated, (int, float, str))
+                or (isinstance(raw_updated, float) and not math.isfinite(raw_updated))
+            ):
+                raise ValueError(f"Conversation entry at index {idx} has invalid updated_at")
+
+            raw_messages = raw.get("messages", [])
+            if raw_messages is None:
+                raw_messages = []
+            if not isinstance(raw_messages, list):
+                raise ValueError(f"Conversation entry at index {idx} has non-list messages")
+            if len(raw_messages) > 1000:
+                raise ValueError(
+                    f"Conversation entry at index {idx} exceeds 1000 messages"
+                )
+
+            normalized_messages: List[Dict[str, object]] = []
+            for m_idx, msg in enumerate(raw_messages):
+                if not isinstance(msg, dict):
+                    raise ValueError(
+                        f"Message {m_idx} in conversation {idx} must be an object"
+                    )
+                sender = msg.get("sender")
+                if not isinstance(sender, str):
+                    raise ValueError(
+                        f"Message {m_idx} in conversation {idx} must include string sender"
+                    )
+                norm_sender = sender.strip().lower()
+                if norm_sender == "assistant":
+                    norm_sender = "ai"
+                if norm_sender not in {"user", "ai"}:
+                    raise ValueError(
+                        f"Message {m_idx} in conversation {idx} has invalid sender '{sender}'"
+                    )
+                content = msg.get("content", "")
+                if not isinstance(content, str):
+                    raise ValueError(
+                        f"Message {m_idx} in conversation {idx} must include string content"
+                    )
+                entry: Dict[str, object] = {
+                    "id": len(normalized_messages) + 1,
+                    "sender": norm_sender,
+                    "content": content[:10000],
+                }
+                if isinstance(msg.get("model"), str):
+                    entry["model"] = msg["model"][:200]
+                if isinstance(msg.get("provider"), str):
+                    entry["provider"] = msg["provider"][:200]
+                normalized_messages.append(entry)
+
+            record: Dict[str, object] = {
+                "id": conv_id,
+                "title": title,
+                "is_private": is_private,
+                "created_at": created_at,
+                "messages": normalized_messages,
+            }
+            if raw_updated is not None:
+                record["updated_at"] = raw_updated
+
+            existing_ids.add(conv_id)
+            if is_private:
+                self._private_conversations.append(record)
+                touched_private = True
+            else:
+                self.conversations.append(record)
+                touched_public = True
+            imported += 1
+
+        if touched_public:
+            self._save()
+        if touched_private:
+            self._save_private()
+
+        return {
+            "imported": imported,
+            "skipped": skipped,
+            "total": len(self.conversations),
+        }
