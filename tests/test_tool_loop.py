@@ -96,11 +96,15 @@ def test_ask_mode_blocks_mutating_tools_until_approved_via_api(tmp_path: Path, m
             "command": "npx",
             "args": [],
             "enabled": True,
-            "tools": [
-                {"name": "read_note", "description": "Read note", "mutating": False},
-                {"name": "delete_note", "description": "Delete note", "mutating": True},
-            ],
         }
+    )
+    mcp_store.update_cache(
+        "fs",
+        status="ready",
+        tools=[
+            {"name": "read_note", "description": "Read note", "mutating": False},
+            {"name": "delete_note", "description": "Delete note", "mutating": True},
+        ],
     )
 
     mcp_called = {"count": 0}

@@ -233,7 +233,7 @@ def classify_prompt(
     ):
         complexity = "low"
     elif any(term in lower for term in _SIMPLE_EDIT_TERMS) and word_count <= 25:
-        complexity = "low"
+        complexity = "medium"
     elif profile == "creative" and word_count <= 14:
         complexity = "low"
     else:

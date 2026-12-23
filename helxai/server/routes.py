@@ -205,10 +205,16 @@ class ServerRoutesMixin:
 
     def _handle_rename_conversation(self, raw_id):
         if not self.conversation_store:
+            self._drain_request_body()
             self._send_json({"error": "Conversation store unavailable"}, status=503)
             return
         try:
             conversation_id = self._parse_conversation_id(raw_id)
+        except ValueError as error:
+            self._drain_request_body()
+            self._send_json({"error": str(error)}, status=400)
+            return
+        try:
             data = self._read_json_body()
         except ValueError as error:
             self._send_json({"error": str(error)}, status=400)
